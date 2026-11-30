@@ -2,8 +2,7 @@ name: Newsletter
 
 on:
   schedule:
-    # Avoid the top-of-hour load spike; GitHub schedules remain best-effort.
-    - cron: "17 9 * * 4"
+    - cron: "29 2 * * 4"
       timezone: Europe/Stockholm
   workflow_dispatch:
     inputs:

@@ -4,7 +4,8 @@ name: Update
 # Problems with sources are filed in one issue; their feeds keep their previous screenings.
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "13 1 * * *"
+      timezone: Europe/Stockholm
   workflow_dispatch:
 
 permissions:
