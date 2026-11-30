@@ -26,6 +26,7 @@ from .posters import poster as _poster
 from .posters import stored_downloads
 from .site import pages
 from .sources._shared import STOCKHOLM
+from .telemetry import build_log
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -183,7 +184,7 @@ def render(graph: Graph, merged: Path, out: Path, *, previous: Path | None = Non
     sd.published = published(graph, previous)
     pages.build(sd)
     paths = sorted(sd.published | pages.served(sd))
-    return graph.put_dataset(
+    dataset = graph.put_dataset(
         {
             "name": "Published pages",
             "url": pages.BASE_URL,
@@ -195,3 +196,5 @@ def render(graph: Graph, merged: Path, out: Path, *, previous: Path | None = Non
             for index, path in enumerate(paths)
         ],
     )
+    build_log("Site pages rendered", **{"site.published_page.count": len(paths)})
+    return dataset

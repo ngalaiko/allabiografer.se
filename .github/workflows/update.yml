@@ -44,6 +44,8 @@ jobs:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.POSTHOG_PROJECT_TOKEN != '' && 'https://eu.i.posthog.com/i/v1/traces' || '' }}
           OTEL_EXPORTER_OTLP_TRACES_HEADERS: Authorization=Bearer ${{ vars.POSTHOG_PROJECT_TOKEN }}
+          OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${{ vars.POSTHOG_PROJECT_TOKEN != '' && 'https://eu.i.posthog.com/i/v1/logs' || '' }}
+          OTEL_EXPORTER_OTLP_LOGS_HEADERS: Authorization=Bearer ${{ vars.POSTHOG_PROJECT_TOKEN }}
           PROBLEMS: problems.md
         run: nix run .#run -- --production --no-render
       - name: Stop when no programme was built

@@ -35,15 +35,21 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
   - `newsletter.yml` sends Thursday editions; `newsletter-test.yml` sends one test.
 - **Secrets:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PERSONAL_API_KEY`. **Variables:** `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`, `POSTHOG_NEWSLETTER_TEST_WORKFLOW`, `NEWSLETTER_ENABLED`.
 
-### Build traces
+### Build traces and logs
 
-The production Update and Render steps export OTLP/HTTP spans to EU PostHog using the existing
+The production Update and Render steps export OTLP/HTTP spans and structured logs to EU PostHog using the existing
 `POSTHOG_PROJECT_TOKEN` variable. In PostHog's **Tracing** view, filter for `allabiografer-build`.
 When export is enabled, the build samples 100% of spans. The production traces are named
 `Update programme data` and `Render site`. The daily update and its release render share the
 `ci.run.id` and `ci.run.attempt` attributes. The stored provenance graph and `.#trace` are unchanged.
 
-Local runs don't export unless `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set. To send a local run
-to the same PostHog project, set it to `https://eu.i.posthog.com/i/v1/traces` and set
-`OTEL_EXPORTER_OTLP_TRACES_HEADERS` to `Authorization=Bearer <project token>` before running
-`nix run .#run`. Use the project token, not a personal API key.
+In **Logs**, filter for the same service, then use `build.mode`, `ci.run.id`, and `ci.run.attempt`
+to narrow to a run. Records include trace and span IDs when tracing is enabled. Look for source
+download and parse failures, retained screenings, TMDB fallbacks, pages rendered, and pruning
+totals or skip reasons. Raw console output and exception messages are not sent to PostHog.
+
+Local export is opt-in per signal. Before running `nix run .#run`, set
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to `https://eu.i.posthog.com/i/v1/traces` and/or
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` to `https://eu.i.posthog.com/i/v1/logs`. Set the corresponding
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` or `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to
+`Authorization=Bearer <project token>`. Use the project token, not a personal API key.

@@ -31,10 +31,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from opentelemetry._logs import SeverityNumber
+
 from . import enrich as tmdb
 from .graph import fragment
 from .movie_matching import groups, references
 from .sources._shared import STOCKHOLM
+from .telemetry import build_log
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -169,6 +172,9 @@ def build(
     if answers is not None:
         parts, count = tmdb.enrich_parts(graph, parts, day, answers)
         print(f"Filled {count} films from TMDB")
+        build_log(
+            "Films enriched from TMDB", **{"programme.films.enriched": count, "tmdb.reused_previous": capture is None}
+        )
     shown = {part["workPresented"]["@id"] for part in parts if part["@type"] == "ScreeningEvent"}
     parts = [_settle(graph, part) if part["@type"] == "Movie" and part["@id"] not in shown else part for part in parts]
     return graph.put_dataset(combined.fields, parts), combined.warnings
@@ -218,10 +224,22 @@ def combine(graph: Graph, previous: Path | None, parsed: list[Path], day: date) 
                 continue
             count = _upcoming(graph, snapshot, day)
             if count == 0 and upcoming.get(feed):
-                warnings[graph.read(feed)["name"]] = f"read no screenings; kept the {upcoming[feed]} listed before"
+                name = graph.read(feed)["name"]
+                warnings[name] = f"read no screenings; kept the {upcoming[feed]} listed before"
+                build_log(
+                    "Feed read empty; previous screenings retained",
+                    severity=SeverityNumber.WARN,
+                    **{"feed.name": name, "feed.screenings.retained": upcoming[feed]},
+                )
                 continue
             if dataset in parsed and feed in upcoming and upcoming[feed] >= LOST_FLOOR and count < upcoming[feed] / 2:
-                warnings[graph.read(feed)["name"]] = f"read {count} screenings, down from {upcoming[feed]}"
+                name = graph.read(feed)["name"]
+                warnings[name] = f"read {count} screenings, down from {upcoming[feed]}"
+                build_log(
+                    "Feed lost most of its upcoming screenings",
+                    severity=SeverityNumber.WARN,
+                    **{"feed.name": name, "feed.screenings.current": count, "feed.screenings.previous": upcoming[feed]},
+                )
             suppliers[feed] = (dataset, snapshot)
             upcoming[feed] = count
     in_effect = [dataset for dataset in dict.fromkeys(datasets) if dataset in {d for d, _ in suppliers.values()}]

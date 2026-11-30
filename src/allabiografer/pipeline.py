@@ -23,6 +23,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from opentelemetry._logs import SeverityNumber
+
 from allabiografer import session as _http
 
 from . import enrich as tmdb
@@ -36,7 +38,7 @@ from .schedule import Feed, checked, feeds
 from .site.pages import BASE_URL as SITE
 from .sources._shared import STOCKHOLM
 from .store import BucketStore, LocalStore
-from .telemetry import build_trace, span
+from .telemetry import build_log, build_trace, span
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -132,6 +134,7 @@ def fetch(graph: Graph, adapter: str, selected: list[Feed], day: date) -> Path:
             },
         )
         outcome["result"] = graph.ref(dataset)
+        build_log("Source downloads captured", **{"source.adapter": adapter, "source.download.count": len(downloads)})
     return dataset
 
 
@@ -267,12 +270,28 @@ def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[P
         "instrument": instrument(graph, "src/allabiografer/pipeline.py"),
     }
     with action(graph, "UpdateAction", fields) as outcome:
+        build_log(
+            "Programme update started",
+            **{
+                "source.adapter.count": len(by_adapter),
+                "feed.count": len(selected),
+                "programme.has_previous": previous is not None,
+            },
+        )
         failures = {}
 
         def site(adapter: str) -> Path | None:
+            phase = "download"
             try:
-                return parse(graph, adapter, fetch(graph, adapter, by_adapter[adapter], day))
+                captured = fetch(graph, adapter, by_adapter[adapter], day)
+                phase = "parse"
+                return parse(graph, adapter, captured)
             except Exception as error:
+                build_log(
+                    "Source update failed; no new snapshot used",
+                    severity=SeverityNumber.WARN,
+                    **{"source.adapter": adapter, "source.phase": phase, "error.type": type(error).__name__},
+                )
                 failures[adapter] = "".join(traceback.format_exception_only(error)).strip()
                 print(f"{adapter}: {failures[adapter]}", file=sys.stderr)
                 return None
@@ -293,6 +312,11 @@ def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[P
             capture = fetch_tmdb(graph, previous, parsed, day)
         except Exception as error:
             # Films stay as their sources state them.
+            build_log(
+                "TMDB lookup failed; no new answers used",
+                severity=SeverityNumber.WARN,
+                **{"error.type": type(error).__name__},
+            )
             failures["tmdb"] = "".join(traceback.format_exception_only(error)).strip()
             print(f"tmdb: {failures['tmdb']}", file=sys.stderr)
         result, warnings = merge(graph, previous, parsed, day, capture)
@@ -348,9 +372,15 @@ def _build(cli: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if failures:
         # Earlier runs stay until a clean one: they hold what a fixed source should be compared with.
         print("Not pruning: the run had problems", file=sys.stderr)
+        build_log(
+            "Pruning skipped because the update had problems",
+            severity=SeverityNumber.WARN,
+            **{"problem.count": len(failures)},
+        )
     else:
         with span("Prune old runs"):
             entities, assets = prune(graph, args.keep)
+            build_log("Pruning completed", **{"prune.entities.deleted": entities, "prune.assets.deleted": assets})
         print(f"Pruned {entities} entities and {assets} assets")
     if failures:
         report(failures)

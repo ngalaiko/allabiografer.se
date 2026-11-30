@@ -3,10 +3,11 @@
 import logging
 from collections import defaultdict
 
+from opentelemetry._logs import SeverityNumber
 from requests import RequestException
 
 from allabiografer.sources.cinemascenen_se.site import _SITES, _URL, _showtimes
-from allabiografer.telemetry import span
+from allabiografer.telemetry import build_log, span
 
 from ...schedule import checked
 from .._shared import capture, stable_key
@@ -28,11 +29,21 @@ def fetch_pages(session, inputs, today, *, selectors=None):
                 if film.url:
                     films[movie_url(film.url, slug)].add(film.url)
     with span("Capture Cinemascenen film details", **{"source.film.count": len(films)}):
+        failed_requests = missing_films = 0
         for canonical, links in sorted(films.items()):
             for url in sorted(links):
                 try:
                     capture(session, url, inputs / f"movie-{stable_key(canonical)}.html")
                 except RequestException as exc:
+                    failed_requests += 1
                     log.warning("Cinemascenen detail %s unavailable: %s", url, exc)
                 else:
                     break
+            else:
+                missing_films += 1
+        if failed_requests:
+            build_log(
+                "Cinemascenen film detail requests failed",
+                severity=SeverityNumber.WARN,
+                **{"source.request.failed": failed_requests, "source.film.details_missing": missing_films},
+            )

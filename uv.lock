@@ -32,7 +32,7 @@ parse = [
 requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
     { name = "jinja2", specifier = ">=3.1" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.30" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.2" },
     { name = "pillow", specifier = ">=11.0" },
 ]
 

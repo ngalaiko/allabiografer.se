@@ -9,6 +9,7 @@ from threading import Thread
 from types import SimpleNamespace
 
 import pytest
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 from allabiografer import pipeline
@@ -72,30 +73,50 @@ def test_screening_formats_are_read_from_labels_and_fill_unstated_aspects():
 
 
 @pytest.fixture
-def otlp_requests(monkeypatch):
-    received = []
+def otlp_receiver():
+    traces, logs = [], []
 
     class Receiver(BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            received.append((self.path, self.headers.get("Authorization"), ExportTraceServiceRequest.FromString(body)))
+            requests, message = (
+                (logs, ExportLogsServiceRequest) if self.path.endswith("/logs") else (traces, ExportTraceServiceRequest)
+            )
+            requests.append((self.path, self.headers.get("Authorization"), message.FromString(body)))
             self.send_response(200)
             self.end_headers()
 
     with HTTPServer(("127.0.0.1", 0), Receiver) as server:
-        monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", f"http://127.0.0.1:{server.server_port}/i/v1/traces")
-        monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "Authorization=Bearer test-token")
-        monkeypatch.setenv("OTEL_TRACES_SAMPLER", "always_off")
         worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         worker.start()
         try:
-            yield received
+            yield f"http://127.0.0.1:{server.server_port}/i/v1", traces, logs
         finally:
             server.shutdown()
             worker.join()
 
 
-def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeypatch, otlp_requests):
+@pytest.fixture
+def otlp_requests(monkeypatch, otlp_receiver):
+    endpoint, traces, _ = otlp_receiver
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", f"{endpoint}/traces")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "Authorization=Bearer test-token")
+    monkeypatch.setenv("OTEL_TRACES_SAMPLER", "always_off")
+    return traces
+
+
+@pytest.fixture
+def otlp_logs(monkeypatch, otlp_receiver):
+    endpoint, _, logs = otlp_receiver
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", f"{endpoint}/logs")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "Authorization=Bearer test-token")
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "allabiografer-build")
+    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    return logs
+
+
+def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeypatch, otlp_requests, otlp_logs):
     feed = feeds(graph.root)["Ale Medborgarhusets Bio"]
     cinemas = {"cinemas": [{"id": 16484}]}
     programme = {"movies": []}
@@ -174,6 +195,22 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
     for name in ("Inventory stored runs and media", "Find objects to retain", "Delete unretained objects"):
         assert spans[name].parent_span_id == prune.span_id
 
+    logs = {}
+    for path, authorization, request in otlp_logs:
+        assert (path, authorization) == ("/i/v1/logs", "Bearer test-token")
+        for resource in request.resource_logs:
+            fields = {attr.key: attr.value.string_value for attr in resource.resource.attributes}
+            assert fields["service.name"] == "allabiografer-build"
+            assert fields["build.mode"] == "update"
+            assert (fields["ci.run.id"], fields["ci.run.attempt"]) == ("12345", "2")
+            for scope in resource.scope_logs:
+                logs.update((log.body.string_value, log) for log in scope.log_records)
+    download = logs["Source downloads captured"]
+    assert (download.trace_id, download.span_id) == (root.trace_id, spans["Download bio.se"].span_id)
+    assert {attr.key: attr.value.int_value for attr in download.attributes}["source.download.count"] == 2
+    assert logs["Pruning completed"].span_id == prune.span_id
+    assert logs["Build completed"].span_id == root.span_id
+
     actions = [
         graph.read(path) for kind in ("DownloadAction", "CreateAction") for path in graph.schema.glob(f"{kind}/*")
     ]
@@ -219,7 +256,7 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
     assert inputs == {"bio.se listings", "TMDB answers"}
 
 
-def test_render_trace_times_both_setup_lookups(graph, parsed, monkeypatch, otlp_requests):
+def test_render_telemetry(graph, parsed, monkeypatch, otlp_requests, otlp_logs):
     source = parsed(graph, "x", ["Bio Rio"], {"a": ({"name": "Dune"}, [("Bio Rio", "2026-12-02T18:00:00+01:00")])})
     programme = pipeline.merge(graph, None, [source], date(2026, 12, 1), None)[0]
     with pipeline.action(graph, "UpdateAction", {"name": "Update programme"}) as outcome:
@@ -238,6 +275,15 @@ def test_render_trace_times_both_setup_lookups(graph, parsed, monkeypatch, otlp_
     root = spans["Render site"]
     for name in ("Find latest programme", "Find previously published pages", "Render allabiografer.se"):
         assert spans[name].parent_span_id == root.span_id
+    (rendered,) = [
+        log
+        for _, _, request in otlp_logs
+        for resource in request.resource_logs
+        for scope in resource.scope_logs
+        for log in scope.log_records
+        if log.body.string_value == "Site pages rendered"
+    ]
+    assert (rendered.trace_id, rendered.span_id) == (root.trace_id, spans["Render allabiografer.se"].span_id)
     assert (graph.root / "www" / "index.html").is_file()
 
 
@@ -278,6 +324,41 @@ def test_failed_adapter_is_recorded_and_others_still_merge(graph, monkeypatch):
     monkeypatch.setattr(pipeline, "fetch", fetch)
     with pytest.raises(RuntimeError, match="Every adapter failed"):
         pipeline.run(graph, [feeds(graph.root)["Ale Medborgarhusets Bio"]], previous=None)
+
+
+def test_failed_build_flushes_safe_diagnostics_without_tracing(graph, monkeypatch, otlp_logs, capsys):
+    def fetch(graph, adapter, group, day):
+        raise ValueError("https://example.org/?token=private-source-detail")
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
+    monkeypatch.setattr(pipeline, "fetch", fetch)
+    feed = feeds(graph.root)["Ale Medborgarhusets Bio"]
+    monkeypatch.setattr(
+        sys, "argv", ["allabiografer", "--no-render", "--data", str(graph.root), "--cinema", feed.cinema]
+    )
+    with pytest.raises(RuntimeError, match="Every adapter failed"):
+        pipeline.main()
+
+    records = [
+        log
+        for _, _, request in otlp_logs
+        for resource in request.resource_logs
+        for scope in resource.scope_logs
+        for log in scope.log_records
+    ]
+    warning = next(log for log in records if log.body.string_value == "Source update failed; no new snapshot used")
+    assert warning.severity_text == "WARN"
+    assert not warning.trace_id
+    assert {attr.key: attr.value.string_value for attr in warning.attributes} == {
+        "source.adapter": feed.adapter,
+        "source.phase": "download",
+        "error.type": "ValueError",
+    }
+    assert records[-1].severity_text == "ERROR"
+    assert records[-1].body.string_value == "Build step failed"
+    assert all(log.body.string_value != "Build completed" for log in records)
+    assert all(b"private-source-detail" not in request.SerializeToString() for _, _, request in otlp_logs)
+    assert "private-source-detail" in capsys.readouterr().err
 
 
 def test_every_adapter_names_its_website():
