@@ -26,6 +26,9 @@ class LocalStore:
     def get(self, key: str) -> bytes:
         return (self.root / key).read_bytes()
 
+    def get_many(self, keys: list[str]) -> Iterator[bytes]:
+        return map(self.get, keys)
+
     def put(self, key: str, data: bytes) -> None:
         import tempfile
 
@@ -135,6 +138,9 @@ class BucketStore:
         if cached:
             LocalStore(self.cache).put(key, data)
         return data
+
+    def get_many(self, keys: list[str]) -> Iterator[bytes]:
+        return self._pool.map(self.get, keys, buffersize=64)
 
     def prefetch(self, keys: list[str]) -> None:
         """Cache many immutable objects at once; later gets read them locally."""

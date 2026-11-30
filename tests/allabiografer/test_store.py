@@ -170,9 +170,9 @@ def test_pruning_keeps_the_newest_render_of_the_kept_result(tmp_path):
     graph = Graph(tmp_path)
     dataset = graph.put_dataset({"name": "result"}, [])
     done = {"actionStatus": "https://schema.org/CompletedActionStatus"}
-    graph.save("UpdateAction", "run", {"startTime": "1", "endTime": "2", "result": graph.ref(dataset), **done})
+    graph.save("UpdateAction", "run", {"startTime": "2", "endTime": "4", "result": graph.ref(dataset), **done})
     sites = {}
-    for name, start in (("old", "3"), ("new", "4")):
+    for name, start in (("old", "0"), ("new", "1"), ("within-run", "3")):
         page = {"@id": "#p", "@type": "WebPage", "url": f"https://allabiografer.se/{name}/"}
         sites[name] = graph.put_dataset({"url": "https://allabiografer.se", "isBasedOn": graph.ref(dataset)}, [page])
         record = {"startTime": start, "object": graph.ref(dataset), "result": graph.ref(sites[name]), **done}
@@ -181,8 +181,9 @@ def test_pruning_keeps_the_newest_render_of_the_kept_result(tmp_path):
     prune(graph, keep=1)
 
     assert graph.exists(graph.path("CreateAction", "new"))
-    # The newest render's pages list every address published: they stay.
+    # Every in-window action stays, plus the newest matching render outside the window.
     assert graph.exists(sites["new"])
+    assert graph.exists(sites["within-run"])
     assert not graph.exists(graph.path("CreateAction", "old"))
     assert not graph.exists(sites["old"])
 

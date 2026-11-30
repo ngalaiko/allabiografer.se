@@ -7,12 +7,17 @@ resized from a kept image or URL); and anything a run still going wrote.
 """
 
 import json
+from collections import defaultdict
+from functools import cache
 from pathlib import Path
-from urllib.parse import unquote
+from typing import TYPE_CHECKING
 
 from .graph import Graph
 from .store import registry
 from .telemetry import span
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 COMPLETED = "https://schema.org/CompletedActionStatus"
 ACTIVE = "https://schema.org/ActiveActionStatus"
@@ -33,42 +38,29 @@ def _links(value, found: list[str], strings: set[str]) -> None:
         strings.add(value)
 
 
-def _renders(graph: Graph, path: Path, action: dict, result: Path) -> bool:
-    """Whether an action rendered `result`: its own result is pages based on it."""
-    if "@id" not in action.get("result", {}) or action.get("actionStatus") != COMPLETED:
-        return False
-    pages = graph.resolve(path, action["result"])
-    if not graph.exists(pages):
-        return False
-    based = graph.read(pages).get("isBasedOn")
-    return isinstance(based, dict) and graph.resolve(pages, based) == result
-
-
 def _list(value) -> list:
     return value if isinstance(value, list) else [value] if value else []
 
 
-def _reach(graph: Graph, roots: list[Path], stored: set[Path], media: dict[Path, dict]) -> tuple[set[Path], set[str]]:
+def _reach(
+    roots: list[Path],
+    stored: set[Path],
+    media: dict[Path, dict],
+    links: Callable[[Path], tuple[set[Path], set[str]]],
+) -> tuple[set[Path], set[str]]:
     """Entities `roots` reach by links, part links and stored media, and the assets they name."""
     reached: set[Path] = set()
     strings: set[str] = set()
-    pending = list(roots)
-
-    def visit(origin: Path, document: dict) -> None:
-        found: list[str] = []
-        _links(document, found, strings)
-        pending.extend((origin.parent / unquote(iri)).resolve() for iri in found)
+    pending = [path.resolve() for path in roots]
 
     while pending:
-        path = Path(pending.pop()).resolve()
+        path = pending.pop()
         if path in reached or path not in stored:
             continue
         reached.add(path)
-        entity = graph.read(path)
-        visit(path, entity)
-        if path.parent.name == "Dataset" and isinstance(entity.get("distribution"), dict):
-            # Parts link relative to their Dataset.
-            visit(path, {"hasPart": list(graph.parts(path).values())})
+        targets, values = links(path)
+        pending.extend(targets - reached)
+        strings.update(values)
 
     # Media stored from kept media or kept URLs: downloaded and resized images.
     changed = True
@@ -92,11 +84,11 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
     A run still going is never pruned, nor anything it wrote.
     """
     with span("Inventory stored runs and media"):
-        actions = {
-            path: graph.read(path)
-            for kind in ("UpdateAction", "DownloadAction", "CreateAction")
-            for path in graph.entities(kind)
-        }
+        action_paths = [
+            path for kind in ("UpdateAction", "DownloadAction", "CreateAction") for path in graph.entities(kind)
+        ]
+        action_bytes = graph.store.get_many([graph.key(path) for path in action_paths])
+        actions = dict(zip(action_paths, map(json.loads, action_bytes), strict=True))
         runs = sorted(
             (
                 (action["endTime"], action["startTime"], path)
@@ -109,25 +101,50 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
             return 0, 0
         stored = {graph.path_of(key) for key in graph.store.list("schema/") if not registry(key)}
         media = {path: graph.read(path) for path in stored if path.parent.name in ("ImageObject", "DataDownload")}
+
+    @cache
+    def read(path: Path) -> dict:
+        if path in actions:
+            return actions[path]
+        if path in media:
+            return media[path]
+        return graph.read(path)
+
+    @cache
+    def links(path: Path) -> tuple[set[Path], set[str]]:
+        entity = read(path)
+        found: list[str] = []
+        strings: set[str] = set()
+        _links(entity, found, strings)
+        if path.parent.name == "Dataset" and isinstance(entity.get("distribution"), dict):
+            # Parts link relative to their Dataset.
+            _links(list(graph.parts(path).values()), found, strings)
+        return {graph.resolve(path, iri) for iri in set(found)}, strings
+
     with span("Find objects to retain"):
+        renders = defaultdict(list)
+        for path, action in actions.items():
+            if "@id" not in action.get("result", {}) or action.get("actionStatus") != COMPLETED:
+                continue
+            pages = graph.resolve(path, action["result"])
+            if graph.exists(pages) and isinstance(based := read(pages).get("isBasedOn"), dict):
+                renders[graph.resolve(pages, based)].append((action["startTime"], path))
         reached: set[Path] = set()
         hashes: set[str] = set()
         used = 0
         for count, (end, start, run) in enumerate(runs):
-            roots = [run]
+            if count and keep is not None and count >= keep:
+                break
+            roots = [run, *(path for path, action in actions.items() if start <= action["startTime"] <= end)]
             result = graph.resolve(run, actions[run]["result"])
-            renders = []
-            for path, action in actions.items():
-                if start <= action["startTime"] <= end:
-                    roots.append(path)
-                elif _renders(graph, path, action, result):
-                    renders.append((action["startTime"], path))
-            roots += [max(renders)[1]] if renders else []
-            entities, assets = _reach(graph, roots, stored, media)
+            outside = (render for render in renders.get(result, ()) if not start <= render[0] <= end)
+            if newest := max(outside, default=None):
+                roots.append(newest[1])
+            entities, assets = _reach(roots, stored, media, links)
             added = sum(graph.store.size(graph.key(path)) for path in entities - reached) + sum(
                 graph.store.size(f"assets/{sha}") for sha in assets - hashes if graph.store.exists(f"assets/{sha}")
             )
-            if count and (used + added > budget or (keep is not None and count >= keep)):
+            if count and used + added > budget:
                 break
             reached |= entities
             hashes |= assets
@@ -139,7 +156,7 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
             if path.parent.name == "UpdateAction" and action.get("actionStatus") == ACTIVE
         ]
         unfinished = [path for path, action in actions.items() if going and action["startTime"] >= min(going)]
-        unfinished_reach, unfinished_assets = _reach(graph, unfinished, stored, media)
+        unfinished_reach, unfinished_assets = _reach(unfinished, stored, media, links)
         reached |= unfinished_reach
         hashes |= unfinished_assets
         entities = sorted(graph.key(path) for path in stored - reached)
