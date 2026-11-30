@@ -12,6 +12,7 @@ from urllib.parse import unquote
 
 from .graph import Graph
 from .store import registry
+from .telemetry import span
 
 COMPLETED = "https://schema.org/CompletedActionStatus"
 ACTIVE = "https://schema.org/ActiveActionStatus"
@@ -90,58 +91,61 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
     ones while everything kept fits in `budget` bytes, at most `keep` runs when given.
     A run still going is never pruned, nor anything it wrote.
     """
-    actions = {
-        path: graph.read(path)
-        for kind in ("UpdateAction", "DownloadAction", "CreateAction")
-        for path in graph.entities(kind)
-    }
-    runs = sorted(
-        (
-            (action["endTime"], action["startTime"], path)
-            for path, action in actions.items()
-            if path.parent.name == "UpdateAction" and action.get("actionStatus") == COMPLETED and "result" in action
-        ),
-        reverse=True,
-    )
-    if not runs:
-        return 0, 0
-    stored = {graph.path_of(key) for key in graph.store.list("schema/") if not registry(key)}
-    media = {path: graph.read(path) for path in stored if path.parent.name in ("ImageObject", "DataDownload")}
-    reached: set[Path] = set()
-    hashes: set[str] = set()
-    used = 0
-    for count, (end, start, run) in enumerate(runs):
-        roots = [run]
-        result = graph.resolve(run, actions[run]["result"])
-        renders = []
-        for path, action in actions.items():
-            if start <= action["startTime"] <= end:
-                roots.append(path)
-            elif _renders(graph, path, action, result):
-                renders.append((action["startTime"], path))
-        roots += [max(renders)[1]] if renders else []
-        entities, assets = _reach(graph, roots, stored, media)
-        added = sum(graph.store.size(graph.key(path)) for path in entities - reached) + sum(
-            graph.store.size(f"assets/{sha}") for sha in assets - hashes if graph.store.exists(f"assets/{sha}")
+    with span("Inventory stored runs and media"):
+        actions = {
+            path: graph.read(path)
+            for kind in ("UpdateAction", "DownloadAction", "CreateAction")
+            for path in graph.entities(kind)
+        }
+        runs = sorted(
+            (
+                (action["endTime"], action["startTime"], path)
+                for path, action in actions.items()
+                if path.parent.name == "UpdateAction" and action.get("actionStatus") == COMPLETED and "result" in action
+            ),
+            reverse=True,
         )
-        if count and (used + added > budget or (keep is not None and count >= keep)):
-            break
-        reached |= entities
-        hashes |= assets
-        used += added
-    # A run still going keeps every action recorded since it started and what they reach.
-    going = [
-        action["startTime"]
-        for path, action in actions.items()
-        if path.parent.name == "UpdateAction" and action.get("actionStatus") == ACTIVE
-    ]
-    unfinished = [path for path, action in actions.items() if going and action["startTime"] >= min(going)]
-    unfinished_reach, unfinished_assets = _reach(graph, unfinished, stored, media)
-    reached |= unfinished_reach
-    hashes |= unfinished_assets
-    entities = sorted(graph.key(path) for path in stored - reached)
-    assets = sorted(key for key in graph.store.list("assets/") if key.removeprefix("assets/") not in hashes)
-    graph.store.delete(entities + assets)
+        if not runs:
+            return 0, 0
+        stored = {graph.path_of(key) for key in graph.store.list("schema/") if not registry(key)}
+        media = {path: graph.read(path) for path in stored if path.parent.name in ("ImageObject", "DataDownload")}
+    with span("Find objects to retain"):
+        reached: set[Path] = set()
+        hashes: set[str] = set()
+        used = 0
+        for count, (end, start, run) in enumerate(runs):
+            roots = [run]
+            result = graph.resolve(run, actions[run]["result"])
+            renders = []
+            for path, action in actions.items():
+                if start <= action["startTime"] <= end:
+                    roots.append(path)
+                elif _renders(graph, path, action, result):
+                    renders.append((action["startTime"], path))
+            roots += [max(renders)[1]] if renders else []
+            entities, assets = _reach(graph, roots, stored, media)
+            added = sum(graph.store.size(graph.key(path)) for path in entities - reached) + sum(
+                graph.store.size(f"assets/{sha}") for sha in assets - hashes if graph.store.exists(f"assets/{sha}")
+            )
+            if count and (used + added > budget or (keep is not None and count >= keep)):
+                break
+            reached |= entities
+            hashes |= assets
+            used += added
+        # A run still going keeps every action recorded since it started and what they reach.
+        going = [
+            action["startTime"]
+            for path, action in actions.items()
+            if path.parent.name == "UpdateAction" and action.get("actionStatus") == ACTIVE
+        ]
+        unfinished = [path for path, action in actions.items() if going and action["startTime"] >= min(going)]
+        unfinished_reach, unfinished_assets = _reach(graph, unfinished, stored, media)
+        reached |= unfinished_reach
+        hashes |= unfinished_assets
+        entities = sorted(graph.key(path) for path in stored - reached)
+        assets = sorted(key for key in graph.store.list("assets/") if key.removeprefix("assets/") not in hashes)
+    with span("Delete unretained objects", **{"prune.entities": len(entities), "prune.assets": len(assets)}):
+        graph.store.delete(entities + assets)
     return len(entities), len(assets)
 
 

@@ -15,7 +15,7 @@ _tracer = ContextVar[Tracer | None]("build_tracer", default=None)
 
 
 @contextmanager
-def span(name: str, **attributes: str | bool):
+def span(name: str, **attributes: str | bool | int):
     tracer = _tracer.get()
     if tracer is None:
         yield
@@ -52,7 +52,12 @@ def build_trace(mode: str, *, production: bool):
             for attribute, variable in (("ci.run.id", "GITHUB_RUN_ID"), ("ci.run.attempt", "GITHUB_RUN_ATTEMPT"))
             if (value := os.getenv(variable))
         }
-        with span("Build allabiografer.se", **{"build.mode": mode, "build.production": production}, **github):
+        name = {
+            "update": "Update programme data",
+            "render": "Render site",
+            "update-and-render": "Update and render",
+        }[mode]
+        with span(name, **{"build.mode": mode, "build.production": production}, **github):
             yield
     finally:
         _tracer.reset(token)

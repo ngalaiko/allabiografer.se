@@ -211,7 +211,8 @@ def render(graph: Graph, merged: Path) -> Path:
     Its result lists every page published, by this render and every one before.
     """
     out = graph.root / "www"
-    previous = published(graph)
+    with span("Find previously published pages"):
+        previous = published(graph)
     fields = {
         "name": "Render allabiografer.se",
         "object": [graph.ref(merged)] + ([graph.ref(previous)] if previous else []),
@@ -329,8 +330,9 @@ def main() -> None:
 def _build(cli: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     graph = Graph(args.data.resolve(), open_store(args.data.resolve(), production=args.production))
     if args.render_only:
-        if (previous := latest(graph)) is None:
-            cli.error("no completed run to render")
+        with span("Find latest programme"):
+            if (previous := latest(graph)) is None:
+                cli.error("no completed run to render")
         print(render(graph, previous))
         return
     try:

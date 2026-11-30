@@ -163,13 +163,16 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
         for resource in request.resource_spans:
             for scope in resource.scope_spans:
                 spans.update((span.name, span) for span in scope.spans)
-    root = spans["Build allabiografer.se"]
+    root = spans["Update programme data"]
     update = spans["Update programme"]
     assert root.parent_span_id == b""
     assert update.parent_span_id == root.span_id
     for name in ("Download bio.se", "Read bio.se", "Look up films on TMDB", "Build programme"):
         assert spans[name].trace_id == root.trace_id
         assert spans[name].parent_span_id == update.span_id
+    prune = spans["Prune old runs"]
+    for name in ("Inventory stored runs and media", "Find objects to retain", "Delete unretained objects"):
+        assert spans[name].parent_span_id == prune.span_id
 
     actions = [
         graph.read(path) for kind in ("DownloadAction", "CreateAction") for path in graph.schema.glob(f"{kind}/*")
@@ -214,6 +217,28 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
     assert built["name"] == "Build programme"
     inputs = {graph.read(graph.resolve(graph.path("CreateAction", "_"), link))["name"] for link in built["object"]}
     assert inputs == {"bio.se listings", "TMDB answers"}
+
+
+def test_render_trace_times_both_setup_lookups(graph, parsed, monkeypatch, otlp_requests):
+    source = parsed(graph, "x", ["Bio Rio"], {"a": ({"name": "Dune"}, [("Bio Rio", "2026-12-02T18:00:00+01:00")])})
+    programme = pipeline.merge(graph, None, [source], date(2026, 12, 1), None)[0]
+    with pipeline.action(graph, "UpdateAction", {"name": "Update programme"}) as outcome:
+        outcome["result"] = graph.ref(programme)
+
+    monkeypatch.setattr(sys, "argv", ["allabiografer", "--render-only", "--data", str(graph.root)])
+    pipeline.main()
+
+    spans = {
+        span.name: span
+        for _, _, request in otlp_requests
+        for resource in request.resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    }
+    root = spans["Render site"]
+    for name in ("Find latest programme", "Find previously published pages", "Render allabiografer.se"):
+        assert spans[name].parent_span_id == root.span_id
+    assert (graph.root / "www" / "index.html").is_file()
 
 
 def test_source_snapshot_is_deterministic_and_restorable(tmp_path):

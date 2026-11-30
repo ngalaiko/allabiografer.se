@@ -39,9 +39,9 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 
 The production Update and Render steps export OTLP/HTTP spans to EU PostHog using the existing
 `POSTHOG_PROJECT_TOKEN` variable. In PostHog's **Tracing** view, filter for `allabiografer-build`.
-When export is enabled, the build samples 100% of spans. Each `.#run` invocation has its own trace;
-the daily update and its release render share the `ci.run.id` and `ci.run.attempt` attributes.
-The stored provenance graph and `.#trace` are unchanged.
+When export is enabled, the build samples 100% of spans. The production traces are named
+`Update programme data` and `Render site`. The daily update and its release render share the
+`ci.run.id` and `ci.run.attempt` attributes. The stored provenance graph and `.#trace` are unchanged.
 
 Local runs don't export unless `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set. To send a local run
 to the same PostHog project, set it to `https://eu.i.posthog.com/i/v1/traces` and set
