@@ -83,6 +83,9 @@ jobs:
           key: render-${{ github.run_id }}
           restore-keys: render-
       - name: Render
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.POSTHOG_PROJECT_TOKEN != '' && 'https://eu.i.posthog.com/i/v1/traces' || '' }}
+          OTEL_EXPORTER_OTLP_TRACES_HEADERS: Authorization=Bearer ${{ vars.POSTHOG_PROJECT_TOKEN }}
         run: nix run .#run -- --production --render-only
       - name: Check the site
         run: nix run .#check-site -- --production

@@ -17,6 +17,7 @@ import traceback
 import uuid
 from collections import defaultdict
 from contextlib import contextmanager
+from contextvars import copy_context
 from datetime import UTC, date, datetime
 from importlib import import_module
 from pathlib import Path
@@ -35,6 +36,7 @@ from .schedule import Feed, checked, feeds
 from .site.pages import BASE_URL as SITE
 from .sources._shared import STOCKHOLM
 from .store import BucketStore, LocalStore
+from .telemetry import build_trace, span
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -66,29 +68,30 @@ class Recorder:
 def action(graph: Graph, kind: str, fields: dict) -> Iterator[dict]:
     """Record an action and its outcome; the caller fills `result`."""
     run = str(uuid.uuid4())
-    record = {"startTime": timestamp(), **fields}
-    graph.save(kind, run, record | {"actionStatus": "https://schema.org/ActiveActionStatus"})
-    outcome: dict = {}
-    try:
-        yield outcome
-    except BaseException as error:
-        failure = {
-            "@type": "Thing",
-            "name": type(error).__name__,
-            "description": "".join(traceback.format_exception_only(error)).strip(),
-        }
+    with span(fields["name"], **{"build.action.type": kind, "build.action.id": run}):
+        record = {"startTime": timestamp(), **fields}
+        graph.save(kind, run, record | {"actionStatus": "https://schema.org/ActiveActionStatus"})
+        outcome: dict = {}
+        try:
+            yield outcome
+        except BaseException as error:
+            failure = {
+                "@type": "Thing",
+                "name": type(error).__name__,
+                "description": "".join(traceback.format_exception_only(error)).strip(),
+            }
+            graph.save(
+                kind,
+                run,
+                record
+                | {"endTime": timestamp(), "actionStatus": "https://schema.org/FailedActionStatus", "error": failure},
+            )
+            raise
         graph.save(
             kind,
             run,
-            record
-            | {"endTime": timestamp(), "actionStatus": "https://schema.org/FailedActionStatus", "error": failure},
+            record | {"endTime": timestamp(), "actionStatus": "https://schema.org/CompletedActionStatus"} | outcome,
         )
-        raise
-    graph.save(
-        kind,
-        run,
-        record | {"endTime": timestamp(), "actionStatus": "https://schema.org/CompletedActionStatus"} | outcome,
-    )
 
 
 def instrument(graph: Graph, path: str) -> dict:
@@ -274,8 +277,14 @@ def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[P
                 return None
 
         # Sites are independent: several download at once, and their listings keep a stable order.
+        # Each worker needs its own copy of the parent span's context.
+        parent = copy_context()
         with concurrent.futures.ThreadPoolExecutor(SITES_AT_ONCE) as pool:
-            parsed = [found for found in pool.map(site, sorted(by_adapter)) if found is not None]
+            parsed = [
+                found
+                for found in pool.map(lambda adapter: parent.copy().run(site, adapter), sorted(by_adapter))
+                if found is not None
+            ]
         if not parsed and previous is None:
             raise RuntimeError("Every adapter failed")
         capture = None
@@ -312,6 +321,12 @@ def main() -> None:
     cli.add_argument("--data", type=Path, default=DATA, help="Registry, site output and local store")
     cli.add_argument("--production", action="store_true", help="Use the production R2 store")
     args = cli.parse_args()
+    mode = "render" if args.render_only else "update" if args.no_render else "update-and-render"
+    with build_trace(mode, production=args.production):
+        _build(cli, args)
+
+
+def _build(cli: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     graph = Graph(args.data.resolve(), open_store(args.data.resolve(), production=args.production))
     if args.render_only:
         if (previous := latest(graph)) is None:
@@ -332,7 +347,8 @@ def main() -> None:
         # Earlier runs stay until a clean one: they hold what a fixed source should be compared with.
         print("Not pruning: the run had problems", file=sys.stderr)
     else:
-        entities, assets = prune(graph, args.keep)
+        with span("Prune old runs"):
+            entities, assets = prune(graph, args.keep)
         print(f"Pruned {entities} entities and {assets} assets")
     if failures:
         report(failures)

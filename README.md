@@ -34,3 +34,16 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
   - `update.yml` updates the programme daily, files problems with sources in one issue, then releases through `ci.yml`. Updates and deploys share one queue;
   - `newsletter.yml` sends Thursday editions; `newsletter-test.yml` sends one test.
 - **Secrets:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PERSONAL_API_KEY`. **Variables:** `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`, `POSTHOG_NEWSLETTER_TEST_WORKFLOW`, `NEWSLETTER_ENABLED`.
+
+### Build traces
+
+The production Update and Render steps export OTLP/HTTP spans to EU PostHog using the existing
+`POSTHOG_PROJECT_TOKEN` variable. In PostHog's **Tracing** view, filter for `allabiografer-build`.
+When export is enabled, the build samples 100% of spans. Each `.#run` invocation has its own trace;
+the daily update and its release render share the `ci.run.id` and `ci.run.attempt` attributes.
+The stored provenance graph and `.#trace` are unchanged.
+
+Local runs don't export unless `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set. To send a local run
+to the same PostHog project, set it to `https://eu.i.posthog.com/i/v1/traces` and set
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` to `Authorization=Bearer <project token>` before running
+`nix run .#run`. Use the project token, not a personal API key.

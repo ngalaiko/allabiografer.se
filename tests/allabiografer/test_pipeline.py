@@ -1,11 +1,15 @@
 import json
 import os
 import re
+import sys
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 from types import SimpleNamespace
 
 import pytest
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 from allabiografer import pipeline
 from allabiografer.graph import Graph
@@ -67,7 +71,31 @@ def test_screening_formats_are_read_from_labels_and_fill_unstated_aspects():
     )
 
 
-def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeypatch):
+@pytest.fixture
+def otlp_requests(monkeypatch):
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append((self.path, self.headers.get("Authorization"), ExportTraceServiceRequest.FromString(body)))
+            self.send_response(200)
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", f"http://127.0.0.1:{server.server_port}/i/v1/traces")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "Authorization=Bearer test-token")
+        monkeypatch.setenv("OTEL_TRACES_SAMPLER", "always_off")
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        worker.start()
+        try:
+            yield received
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeypatch, otlp_requests):
     feed = feeds(graph.root)["Ale Medborgarhusets Bio"]
     cinemas = {"cinemas": [{"id": 16484}]}
     programme = {"movies": []}
@@ -121,9 +149,28 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
     tmdb_session = SimpleNamespace(get=lambda address, headers=None, timeout=None: tmdb_response)
     monkeypatch.setattr(pipeline.tmdb, "recording", lambda graph, session: pipeline.tmdb.Answers(graph, tmdb_session))
 
-    result, failures = pipeline.run(graph, [feed], previous=None)
+    monkeypatch.setattr(
+        sys, "argv", ["allabiografer", "--no-render", "--data", str(graph.root), "--cinema", feed.cinema]
+    )
+    pipeline.main()
+    result = pipeline.latest(graph)
+    assert result is not None
 
-    assert failures == {}
+    spans = {}
+    for path, authorization, request in otlp_requests:
+        assert path == "/i/v1/traces"
+        assert authorization == "Bearer test-token"
+        for resource in request.resource_spans:
+            for scope in resource.scope_spans:
+                spans.update((span.name, span) for span in scope.spans)
+    root = spans["Build allabiografer.se"]
+    update = spans["Update programme"]
+    assert root.parent_span_id == b""
+    assert update.parent_span_id == root.span_id
+    for name in ("Download bio.se", "Read bio.se", "Look up films on TMDB", "Build programme"):
+        assert spans[name].trace_id == root.trace_id
+        assert spans[name].parent_span_id == update.span_id
+
     actions = [
         graph.read(path) for kind in ("DownloadAction", "CreateAction") for path in graph.schema.glob(f"{kind}/*")
     ]
@@ -133,7 +180,6 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
         "Look up films on TMDB",
         "Read bio.se",
     ]
-    assert pipeline.latest(graph) == result
     assert {action["actionStatus"] for action in actions} == {"https://schema.org/CompletedActionStatus"}
     for action_path in graph.schema.glob("*Action/*"):
         module = graph.read(graph.resolve(action_path, graph.read(action_path)["instrument"]))
