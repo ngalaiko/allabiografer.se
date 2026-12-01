@@ -1,5 +1,6 @@
 import io
 from datetime import date
+from xml.etree import ElementTree
 
 from PIL import Image
 
@@ -36,6 +37,11 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     assert "Engelskt tal • Svensk text" in cinema
     assert (out / "film" / "dune" / "index.html").is_file()
     assert (out / "stad" / "stockholm" / "genre" / "drama" / "index.html").is_file()
+    sitemap = ElementTree.parse(out / "sitemap.xml")
+    assert sitemap.findtext(".//{*}loc[.='https://allabiografer.se/film/dune/']") == (
+        "https://allabiografer.se/film/dune/"
+    )
+    assert sitemap.findall(".//{*}lastmod") == []  # A render date is not a page's last significant update.
     # A film without upcoming screenings keeps its page, listed nowhere else.
     assert "Inga kommande visningar publicerade." in (out / "film" / "gammal-film" / "index.html").read_text()
     assert not (out / "stad" / "stockholm" / "film" / "gammal-film").exists()
@@ -125,6 +131,26 @@ def test_every_published_page_keeps_resolving(graph, parsed, tmp_path):
     assert target("/stad/stockholm/gone-bio/") == "/stad/stockholm/"
     assert target("/festival/") == "/"
     assert set(earlier) <= published(graph, second)
+
+
+def test_a_reconciled_city_film_alias_survives_the_end_of_screenings(graph, parsed, tmp_path):
+    plot = "En polis jagar en bankrånare genom Los Angeles medan båda försöker hålla ihop sina liv. " * 3
+    show = ("Aspen", "2026-12-05T18:00:00+01:00")
+    rio = parsed(graph, "a", ["Bio Rio"], {"1": ({"name": "Heat", "description": plot}, [])})
+    aspen = parsed(graph, "b", ["Aspen"], {"2": ({"name": "Heta nätter"}, [show])})
+    first = merge_datasets(graph, None, [rio], DAY)
+    second = merge_datasets(graph, first, [aspen], date(2026, 12, 2))
+    aspen = parsed(graph, "b", ["Aspen"], {"2": ({"name": "Heta nätter", "description": plot}, [show])})
+    joined = merge_datasets(graph, second, [aspen], date(2026, 12, 3))
+
+    alias = "stad/stockholm/film/heta-nätter/index.html"
+    showing = tmp_path / "showing"
+    previous = render(graph, joined, showing, today=date(2026, 12, 3))
+    assert 'http-equiv="refresh" content="0; url=/stad/stockholm/film/heat/"' in (showing / alias).read_text()
+
+    finished = tmp_path / "finished"
+    render(graph, joined, finished, previous=previous, today=date(2026, 12, 6))
+    assert 'http-equiv="refresh" content="0; url=/film/heat/"' in (finished / alias).read_text()
 
 
 def test_the_site_check_finds_what_would_break(graph, parsed, tmp_path):

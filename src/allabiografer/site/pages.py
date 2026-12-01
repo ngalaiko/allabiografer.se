@@ -446,31 +446,6 @@ def _poster_url(sd: SiteData, movie_id: int) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _sitemap_priority(url: str) -> str:
-    """Assign priority based on URL depth/type."""
-    path = url[len(BASE_URL) :]
-    if path in ("/", ""):
-        return "1.0"
-    # Nationwide film pages and large-city pages
-    if path.startswith("/film/"):
-        return "0.8"
-    # City index pages — large cities get higher priority
-    if path.startswith("/stad/") and path.count("/") == 3:
-        city_slug = path.split("/")[2]
-        large_city_slugs = {_slugify_sv(c) for c in LARGE_CITIES}
-        return "0.8" if city_slug in large_city_slugs else "0.7"
-    # Individual cinema pages
-    if path.startswith("/stad/") and path.count("/") == 4:
-        return "0.6"
-    # City-filtered film pages
-    if "/film/" in path:
-        return "0.5"
-    # Genre pages
-    if "/genre/" in path:
-        return "0.4"
-    return "0.6"
-
-
 def _register(sd: SiteData, out_path: Path) -> str:
     """Compute the canonical URL for a page and record it for the sitemap."""
     rel = out_path.relative_to(sd.out_dir)
@@ -1571,26 +1546,15 @@ def _write_llms(sd: SiteData) -> None:
 
 
 def _write_sitemap(sd: SiteData) -> None:
-    """sitemap.xml listing every generated page, newest-relevant first."""
-    print(f"Writing sitemap.xml ({len(sd.sitemap_urls)} urls)")
-    lastmod = sd.today.isoformat()
+    """List canonical pages; the render date does not tell us when each page last changed."""
+    urls = dict.fromkeys(sd.sitemap_urls)
+    print(f"Writing sitemap.xml ({len(urls)} urls)")
     parts = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     ]
-    # Deduplicate while preserving order.
-    seen: set[str] = set()
-    for url in sd.sitemap_urls:
-        if url in seen:
-            continue
-        seen.add(url)
-        priority = _sitemap_priority(url)
-        parts.append("<url>")
-        parts.append(f"<loc>{url}</loc>")
-        parts.append(f"<lastmod>{lastmod}</lastmod>")
-        parts.append("<changefreq>daily</changefreq>")
-        parts.append(f"<priority>{priority}</priority>")
-        parts.append("</url>")
+    for url in urls:
+        parts.extend(("<url>", f"<loc>{url}</loc>", "</url>"))
     parts.append("</urlset>")
     parts.append("")
     (sd.out_dir / "sitemap.xml").write_text("\n".join(parts), encoding="utf-8")
@@ -1728,6 +1692,7 @@ def _write_redirect(sd: SiteData, old: str, url: str) -> None:
         ),
         encoding="utf-8",
     )
+    sd.published.add(old)
 
 
 def _write_redirects(sd: SiteData) -> None:

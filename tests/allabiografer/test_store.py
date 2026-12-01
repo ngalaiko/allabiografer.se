@@ -175,7 +175,8 @@ def test_pruning_keeps_the_newest_render_of_the_kept_result(tmp_path):
     for name, start in (("old", "0"), ("new", "1"), ("within-run", "3")):
         page = {"@id": "#p", "@type": "WebPage", "url": f"https://allabiografer.se/{name}/"}
         sites[name] = graph.put_dataset({"url": "https://allabiografer.se", "isBasedOn": graph.ref(dataset)}, [page])
-        record = {"startTime": start, "object": graph.ref(dataset), "result": graph.ref(sites[name]), **done}
+        record = {"startTime": start, "endTime": start, "object": graph.ref(dataset), **done}
+        record["result"] = graph.ref(sites[name])
         graph.save("CreateAction", name, record)
 
     prune(graph, keep=1)
@@ -186,6 +187,30 @@ def test_pruning_keeps_the_newest_render_of_the_kept_result(tmp_path):
     assert graph.exists(sites["within-run"])
     assert not graph.exists(graph.path("CreateAction", "old"))
     assert not graph.exists(sites["old"])
+
+
+def test_pruning_between_update_and_render_keeps_published_urls(tmp_path):
+    from allabiografer.pipeline import published
+    from allabiografer.render import published as published_paths
+
+    graph = Graph(tmp_path)
+    done = {"actionStatus": "https://schema.org/CompletedActionStatus"}
+    old = graph.put_dataset({"name": "old programme"}, [])
+    new = graph.put_dataset({"name": "new programme"}, [])
+    for dataset, time in ((old, "1"), (new, "3")):
+        record = {"startTime": time, "endTime": time, "result": graph.ref(dataset), **done}
+        graph.save("UpdateAction", time, record)
+    site = graph.put_dataset(
+        {"url": "https://allabiografer.se", "isBasedOn": graph.ref(old)},
+        [{"@id": "#p", "@type": "WebPage", "url": "https://allabiografer.se/film/dune/"}],
+    )
+    graph.save("CreateAction", "render", {"startTime": "2", "endTime": "2", "result": graph.ref(site), **done})
+
+    prune(graph, keep=1)
+
+    assert graph.exists(new)
+    assert not graph.exists(graph.path("UpdateAction", "1"))
+    assert published_paths(graph, published(graph)) == {"/film/dune/"}
 
 
 def test_credentials_alone_never_select_production(tmp_path, monkeypatch):

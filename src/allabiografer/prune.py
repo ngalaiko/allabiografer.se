@@ -1,9 +1,10 @@
 """Delete what recent runs no longer reach.
 
 Kept: the registry; whole completed runs, newest first, while they fit the storage budget,
-each with every action recorded during it, the newest render of its result, and everything
-those reach by links, part links and stored MediaObjects (including images downloaded or
-resized from a kept image or URL); and anything a run still going wrote.
+each with every action recorded during it and the newest render of its result; the latest
+website render, even if its update run was pruned; everything those reach by links, part
+links and stored MediaObjects (including images downloaded or resized from a kept image
+or URL); and anything a run still going wrote.
 """
 
 import json
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .graph import Graph
+from .site.pages import BASE_URL
 from .store import registry
 from .telemetry import span
 
@@ -123,12 +125,19 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
 
     with span("Find objects to retain"):
         renders = defaultdict(list)
+        site_renders = []
         for path, action in actions.items():
             if "@id" not in action.get("result", {}) or action.get("actionStatus") != COMPLETED:
                 continue
-            pages = graph.resolve(path, action["result"])
-            if graph.exists(pages) and isinstance(based := read(pages).get("isBasedOn"), dict):
-                renders[graph.resolve(pages, based)].append((action["startTime"], path))
+            result = graph.resolve(path, action["result"])
+            if not graph.exists(result):
+                continue
+            document = read(result)
+            if isinstance(based := document.get("isBasedOn"), dict):
+                renders[graph.resolve(result, based)].append((action["startTime"], path))
+            if path.parent.name == "CreateAction" and document.get("url") == BASE_URL:
+                site_renders.append((action["endTime"], result, path))
+        last_site = max(site_renders, default=None)
         reached: set[Path] = set()
         hashes: set[str] = set()
         used = 0
@@ -136,6 +145,9 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
             if count and keep is not None and count >= keep:
                 break
             roots = [run, *(path for path, action in actions.items() if start <= action["startTime"] <= end)]
+            # Updates can prune before they render. Keep the URL ledger of the last render.
+            if count == 0 and last_site:
+                roots.append(last_site[2])
             result = graph.resolve(run, actions[run]["result"])
             outside = (render for render in renders.get(result, ()) if not start <= render[0] <= end)
             if newest := max(outside, default=None):
