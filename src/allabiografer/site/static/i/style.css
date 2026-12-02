@@ -91,8 +91,6 @@ h2 { font-size: var(--cap-height-13); font-weight: 600; margin-bottom: 7px; }
 /* Use the visible part of the schedule, not its full scrollable width. */
 .schedule-film .film-description { max-width: min(830px, calc(100vw - var(--poster-column) - 2 * var(--frame))); }
 .synopsis { margin: 0; }
-.synopsis.clamped:not(.expanded) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.synopsis-more { font: inherit; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 .cinema-name { grid-column: 2; grid-row: var(--cinema-row); min-height: var(--cinema-height); position: sticky; left: 20px; z-index: 20; padding: 5px var(--schedule-inset); background: var(--background); font-size: var(--cap-height-11); line-height: 19px; border: 1px solid var(--border-color); border-bottom: 0; }
 .cinema-location, .cinema-location a { color: var(--muted); font-size: var(--cap-height-9-5); line-height: 19px; }
 .cinema-location a { text-decoration: underline; }

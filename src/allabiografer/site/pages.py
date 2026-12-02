@@ -645,7 +645,6 @@ def _make_env() -> Environment:
         lstrip_blocks=True,
     )
     env.globals["style_version"] = hashlib.sha256((STATIC_DIR / "style.css").read_bytes()).hexdigest()[:12]
-    env.globals["synopsis_version"] = hashlib.sha256((STATIC_DIR / "synopsis.js").read_bytes()).hexdigest()[:12]
     env.globals["links_version"] = hashlib.sha256((STATIC_DIR / "links.js").read_bytes()).hexdigest()[:12]
     env.globals["showtimes_version"] = hashlib.sha256((STATIC_DIR / "showtimes.js").read_bytes()).hexdigest()[:12]
     env.globals["newsletter_version"] = hashlib.sha256((STATIC_DIR / "newsletter.js").read_bytes()).hexdigest()[:12]
@@ -1038,9 +1037,6 @@ def _prepare_programme_blocks(
         if s.title:
             anchors_by_movie[s.tmdb_id].add(film_anchor(s.title))
     used_anchors: set[str] = set()
-    label_counts: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for block_key in movie_cinemas:
-        label_counts[block_key[0]][block_key[2]] += 1
     for block_key in sorted(movie_cinemas, key=_rank):
         tmdb_id, _, variant, runtime = block_key
         movie = sd.movies.get(tmdb_id)
@@ -1076,11 +1072,8 @@ def _prepare_programme_blocks(
             for index, genre in enumerate(movie.genres):
                 genre_slug = _slugify_sv(genre)
                 mi_html[index] = f'<a href="/stad/{city_slug}/genre/{genre_slug}/">{escape(genre)}</a>'
-        desc = ""
-        full_desc = ""
-        if movie and movie.overview_sv:
-            full_desc = movie.overview_sv
-            desc = full_desc[:200] + "…" if len(full_desc) > 200 else full_desc
+        full_desc = movie.overview_sv if movie else ""
+        desc = full_desc[:150] + "..." if len(full_desc) > 150 else full_desc
 
         cinema_map = movie_cinemas[block_key]
         cinema_rows = []
@@ -1141,13 +1134,6 @@ def _prepare_programme_blocks(
             {
                 "poster_url": _poster_url(sd, tmdb_id),
                 "anchors": anchors,
-                "film_id": "-".join(
-                    [
-                        film_slug,
-                        _slugify_sv(variant) if variant else "",
-                        f"{block_key[1]}-{runtime or 'unknown'}" if label_counts[tmdb_id][variant] > 1 else "",
-                    ]
-                ).strip("-"),
                 "film_title": film_title,
                 "variant": variant,
                 "film_url": film_url,

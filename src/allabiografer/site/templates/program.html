@@ -45,8 +45,7 @@
 {% endif %}
 <div class="film-description">
 {% if block.mi %}<div class="film-meta">{{ block.mi|safe }}</div>{% endif %}
-{% if block.full_desc %}<p class="synopsis" id="synopsis-{{ block.film_id }}">{{ block.full_desc }}</p>
-<button type="button" class="synopsis-more" data-more="{{ block.film_id }}" aria-controls="synopsis-{{ block.film_id }}" aria-expanded="false" hidden>Visa mer…</button>{% endif %}
+{% if block.desc %}<p class="synopsis" title="{{ block.full_desc }}">{{ block.desc }}</p>{% endif %}
 </div>
 </div>
 {% for cinema in block.cinemas %}
@@ -78,7 +77,6 @@
 </section>{% endif %}
 {% if city and not blocks %}{{ newsletter() }}{% endif %}
 </main>
-<script src="/i/synopsis.js?v={{ synopsis_version }}" defer></script>
 <script src="/i/showtimes.js?v={{ showtimes_version }}" defer></script>
 {% if city %}<script src="/i/newsletter.js?v={{ newsletter_version }}" defer></script>{% endif %}
 {% endblock %}

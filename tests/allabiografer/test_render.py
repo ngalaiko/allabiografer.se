@@ -2,6 +2,7 @@ import io
 from datetime import date
 from xml.etree import ElementTree
 
+from bs4 import BeautifulSoup
 from PIL import Image
 
 from allabiografer.graph import DATA
@@ -17,12 +18,27 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     buffer = io.BytesIO()
     Image.new("RGB", (1000, 1500), "teal").save(buffer, "PNG")
     poster = graph.put_bytes(buffer.getvalue(), "image/png", name="poster.png")
+    preview = (
+        "På en avlägsen planet drömmer en ung arvtagare om ett annat liv. När hans familj får i uppdrag att styra "
+        "ökenvärlden Arrakis måste han välja vem han s"
+    )
+    overview = preview + "ka lita på."
+    short_overview = (
+        "En ung musiker återvänder hem till skärgården när hennes bror försvinner. "
+        "Sökandet över öarna tvingar henne att ompröva allt hon trodde om sin familj."
+    )
     films = {
         "a": (
-            {"name": "Dune", "image": graph.ref(poster), "genre": ["Drama"], "duration": "PT150M"},
+            {
+                "name": "Dune",
+                "image": graph.ref(poster),
+                "genre": ["Drama"],
+                "duration": "PT150M",
+                "description": overview,
+            },
             [("Bio Rio", "2026-12-02T18:00:00+01:00", ENGLISH), ("Aspen", "2026-12-03T20:00:00+01:00", ENGLISH)],
         ),
-        "b": ({"name": "Gammal film"}, [("Aspen", "2026-11-20T20:00:00+01:00")]),
+        "b": ({"name": "Gammal film", "description": short_overview}, [("Aspen", "2026-11-20T20:00:00+01:00")]),
     }
     merged = merge_datasets(graph, None, [parsed(graph, "x", ["Bio Rio", "Aspen"], films)], DAY)
     out = tmp_path / "www"
@@ -35,7 +51,12 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     assert 'class="schedule-film"' in cinema
     assert ">18:00<" in cinema
     assert "Engelskt tal • Svensk text" in cinema
-    assert (out / "film" / "dune" / "index.html").is_file()
+    film = out / "film" / "dune" / "index.html"
+    for programme in (cinema, film.read_text()):
+        synopsis = BeautifulSoup(programme, "html.parser").select_one(".synopsis")
+        assert synopsis.get_text() == preview + "..."
+        assert synopsis["title"] == overview
+    assert overview in film.with_suffix(".md").read_text()
     assert (out / "stad" / "stockholm" / "genre" / "drama" / "index.html").is_file()
     sitemap = ElementTree.parse(out / "sitemap.xml")
     assert sitemap.findtext(".//{*}loc[.='https://allabiografer.se/film/dune/']") == (
@@ -43,7 +64,9 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     )
     assert sitemap.findall(".//{*}lastmod") == []  # A render date is not a page's last significant update.
     # A film without upcoming screenings keeps its page, listed nowhere else.
-    assert "Inga kommande visningar publicerade." in (out / "film" / "gammal-film" / "index.html").read_text()
+    old_film = (out / "film" / "gammal-film" / "index.html").read_text()
+    assert "Inga kommande visningar publicerade." in old_film
+    assert BeautifulSoup(old_film, "html.parser").select_one(".synopsis").get_text() == short_overview
     assert not (out / "stad" / "stockholm" / "film" / "gammal-film").exists()
     # No iCalendar feeds; Schema.org JSON-LD only.
     assert not list(out.rglob("*.ics"))
