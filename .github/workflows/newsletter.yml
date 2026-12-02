@@ -10,12 +10,8 @@ on:
         description: Stage existing newsletter credentials in Fly without deploying
         type: boolean
         default: false
-      send:
-        description: Send real emails to registered subscribers; otherwise create previews
-        type: boolean
-        default: false
-      date:
-        description: Thursday edition date for previews (YYYY-MM-DD), blank for today
+      email:
+        description: Send only to this subscriber (leave blank to send to all subscribers)
         type: string
 
 permissions:
@@ -61,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/magic-nix-cache-action@v8
-      - name: Discover subscribed cities and prepare or send
+      - name: Send newsletter editions
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -71,15 +67,10 @@ jobs:
           POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
           POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
           POSTHOG_NEWSLETTER_WORKFLOW: ${{ vars.POSTHOG_NEWSLETTER_WORKFLOW }}
-          EVENT: ${{ github.event_name }}
-          SEND: ${{ inputs.send }}
-          DATE: ${{ inputs.date }}
+          EMAIL: ${{ inputs.email }}
         run: |
-          args=(--production --output newsletter-preview)
-          if [[ -n "$DATE" ]]; then args+=(--date "$DATE"); fi
-          if [[ "$EVENT" == schedule || "$SEND" == true ]]; then
-            args+=(--send)
-          fi
+          args=(--production --send)
+          if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); fi
           nix run .#newsletter -- "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -32,7 +32,7 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 - **CI** (`.github/workflows/`):
   - `ci.yml` releases: it lints, tests and builds the image, then renders the production programme, checks the site and deploys it. Pushes to master release; pull requests are checked only;
   - `update.yml` updates the programme daily, files problems with sources in one issue, then releases through `ci.yml`. Updates and deploys share one queue;
-  - `newsletter.yml` sends Thursday editions; `newsletter-test.yml` sends one test.
+  - `newsletter.yml` sends Thursday editions when `NEWSLETTER_ENABLED` is true. Manual runs send to all subscribers by default; set `email` to send only that subscriber's city editions.
 - **Secrets:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PERSONAL_API_KEY`. **Variables:** `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`, `POSTHOG_NEWSLETTER_TEST_WORKFLOW`, `NEWSLETTER_ENABLED`.
 
 ### Build traces and logs

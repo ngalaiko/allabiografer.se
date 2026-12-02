@@ -326,7 +326,7 @@ def test_newsletter_run_reconciles_before_dispatch_or_archival(
     api.native_lookup_failed = native_lookup_failed
     api.flows.append(completed_batch)
     api.jobs.append({"workflow": completed_batch, "status": "completed"})
-    monkeypatch.setattr(api, "cities", list)
+    monkeypatch.setattr(api, "cities", lambda *, email: [])
     monkeypatch.setattr(newsletter, "PostHog", lambda: api)
     monkeypatch.setattr("allabiografer.pipeline.latest", lambda graph: tmp_path)
     monkeypatch.setattr(newsletter, "screenings", lambda graph, merged: [])
@@ -340,6 +340,58 @@ def test_newsletter_run_reconciles_before_dispatch_or_archival(
     else:
         newsletter.main()
     assert api.flows[0]["status"] == ("archived" if send and not native_lookup_failed else "active")
+
+
+@pytest.mark.parametrize("email", [None, "  O'Reader@Example.org  ", "missing@example.org", "a@b.org,c@d.org"])
+def test_newsletter_run_limits_delivery_to_the_requested_subscriber(tmp_path, monkeypatch, email):
+    api = FakePostHog()
+    request = api.request
+    recipient_filter = "properties.email = 'o\\'reader@example.org'"
+
+    def respond(method, path="", body=None):
+        if path.endswith("/query/"):
+            match email:
+                case None:
+                    assert "WHERE properties.email != '' AND" in body["query"]["query"]
+                    return {"results": [["Malmö"], ["Stockholm"]]}
+                case "missing@example.org":
+                    assert "WHERE properties.email = 'missing@example.org' AND" in body["query"]["query"]
+                    return {"results": []}
+                case _:
+                    assert f"WHERE {recipient_filter} AND" in body["query"]["query"]
+                    return {"results": [["Malmö"]]}
+        return request(method, path, body)
+
+    monkeypatch.setattr(api, "request", respond)
+    monkeypatch.setattr(newsletter, "PostHog", lambda: api)
+    monkeypatch.setenv("POSTHOG_NEWSLETTER_WORKFLOW", "template")
+    monkeypatch.setattr("allabiografer.pipeline.latest", lambda graph: tmp_path)
+    monkeypatch.setattr(newsletter, "screenings", lambda graph, merged: [{"city": "Malmö"}, {"city": "Stockholm"}])
+    monkeypatch.setattr(
+        newsletter, "edition", lambda shows, city, day: {"city": city, "start": "start", "end": "end", "films": [1]}
+    )
+    args = ["newsletter", "--data", str(tmp_path), "--output", str(tmp_path / "preview"), "--send"]
+    monkeypatch.setattr("sys.argv", args if email is None else [*args, "--email", email])
+
+    if email in {"missing@example.org", "a@b.org,c@d.org"}:
+        with pytest.raises(SystemExit) as error:
+            newsletter.main()
+        assert error.value.code == 2
+        assert api.jobs == []
+        return
+
+    newsletter.main()
+    cities = ["Malmö", "Stockholm"] if email is None else ["Malmö"]
+    assert [job["workflow"]["name"] for job in api.jobs] == [f"allabiografer:{city}:start" for city in cities]
+    for job, city in zip(api.jobs, cities, strict=True):
+        assert job["workflow"]["actions"][0]["config"]["filters"]["properties"] == [
+            {"key": "email", "type": "person", "operator": "is_set"},
+            {
+                "type": "hogql",
+                "key": f"has(JSONExtract(ifNull(properties.newsletter_cities, '[]'), 'Array(String)'), '{city}')",
+            },
+            *([{"type": "hogql", "key": recipient_filter}] if email else []),
+        ]
 
 
 @pytest.mark.parametrize("ambiguous", [False, True])

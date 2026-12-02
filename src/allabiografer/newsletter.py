@@ -21,6 +21,7 @@ from .sources._shared import STOCKHOLM as _STOCKHOLM
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 NEWSLETTER_EVENT = "newsletter_edition_ready"
 CITY_PREFIX = "newsletter_subscribed_city_"
+EMAIL_PATTERN = r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+"
 
 
 def city_filter(city: str, *, batch: bool = False) -> dict:
@@ -32,6 +33,11 @@ def city_filter(city: str, *, batch: bool = False) -> dict:
         else "person.properties.newsletter_cities"
     )
     return {"type": "hogql", "key": f"has({array}, '{value}')"}
+
+
+def email_match(email: str) -> str:
+    value = email.replace("\\", "\\\\").replace("'", "\\'")
+    return f"properties.email = '{value}'"
 
 
 def newsletter_url(url: str, start: date, content: str) -> str:
@@ -302,8 +308,9 @@ class PostHog:
             raise ValueError(f"Invalid or paused city delivery workflow for {city}; no batch dispatched")
         return flow
 
-    def cities(self) -> list[str]:
+    def cities(self, *, email: str | None = None) -> list[str]:
         """Fetch distinct registered cities, never subscriber addresses."""
+        audience = email_match(email) if email is not None else "properties.email != ''"
         result = self.request(
             "POST",
             self.base.removesuffix("hog_flows/") + "query/",
@@ -313,7 +320,7 @@ class PostHog:
                 "query": {
                     "kind": "HogQLQuery",
                     "query": "SELECT DISTINCT arrayJoin(JSONExtract(properties, 'newsletter_cities', 'Array(String)')) "
-                    "AS city FROM persons WHERE properties.email != '' AND city != '' ORDER BY city LIMIT 10000",
+                    f"AS city FROM persons WHERE {audience} AND city != '' ORDER BY city LIMIT 10000",
                 },
             },
         )
@@ -322,7 +329,7 @@ class PostHog:
             raise ValueError("Registered city query was truncated; refusing a partial newsletter run")
         return [row[0] for row in rows if isinstance(row[0], str) and row[0].strip()]
 
-    def send(self, template_id: str, data: dict) -> str:
+    def send(self, template_id: str, data: dict, *, email: str | None = None) -> str:
         name = f"allabiografer:{data['city']}:{data['start']}"
         source = self.request("GET", f"{quote(template_id, safe='')}/")
         actions = copy.deepcopy(source["actions"])
@@ -359,6 +366,7 @@ class PostHog:
                 "properties": [
                     *properties,
                     city_filter(data["city"], batch=True),
+                    *([{"type": "hogql", "key": email_match(email)}] if email is not None else []),
                 ]
             },
         }
@@ -402,7 +410,7 @@ class PostHog:
 
     def send_test(self, workflow_id: str, email: str, data: dict) -> str:
         """Run exactly one email step, without enabling a workflow or expanding an audience."""
-        if not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+", email):
+        if not re.fullmatch(EMAIL_PATTERN, email):
             raise ValueError("Provide exactly one email address")
         source = self.request("GET", f"{quote(workflow_id, safe='')}/")
         actions = copy.deepcopy(source["actions"])
@@ -489,11 +497,18 @@ def main():
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--date", type=date.fromisoformat, default=datetime.now(STOCKHOLM).date())
     parser.add_argument("--send", action="store_true", help="Create and dispatch real PostHog batches")
+    parser.add_argument("--email", help="Restrict --send to one subscribed email address")
     parser.add_argument("--test-email", help="Send one real test email, without enrolling the recipient")
     parser.add_argument("--city", help="City for --test-email (case-insensitive)")
     parser.add_argument("--output", type=Path, default=Path("newsletter-preview"))
     parser.add_argument("--production", action="store_true", help="Read the production R2 store")
     args = parser.parse_args()
+    email = args.email.strip().lower() if args.email is not None else None
+    if email is not None:
+        if not args.send or args.test_email is not None:
+            parser.error("--email requires --send and cannot be combined with --test-email")
+        if not re.fullmatch(EMAIL_PATTERN, email):
+            parser.error("--email requires exactly one email address")
     graph = Graph(args.data.resolve(), open_store(args.data.resolve(), production=args.production))
     if (merged := latest(graph)) is None:
         parser.error("No completed run in the store")
@@ -518,7 +533,9 @@ def main():
     if args.send:
         print(f"Reconciled {client.reconcile_unsubscribes()} native unsubscribes")
         print(f"Archived {client.archive_completed_batches()} completed, idle edition batches")
-    cities = client.cities()
+    cities = client.cities(email=email)
+    if email is not None and not cities:
+        parser.error("No newsletter subscriptions found for this email address")
     unknown = set(cities) - known_cities
     if unknown:
         parser.error(f"Registered cities not found in scraped screenings: {', '.join(sorted(unknown))}")
@@ -531,7 +548,7 @@ def main():
         if not data["films"]:
             print(f"{city}: no new films; skipped")
         elif args.send:
-            workflow = client.send(os.environ["POSTHOG_NEWSLETTER_WORKFLOW"], data)
+            workflow = client.send(os.environ["POSTHOG_NEWSLETTER_WORKFLOW"], data, email=email)
             print(f"{city}: queued batch {workflow} ({len(data['films'])} films)")
         else:
             print(f"{city}: preview only ({len(data['films'])} films)")
