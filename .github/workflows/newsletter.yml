@@ -2,7 +2,7 @@ name: Newsletter
 
 on:
   schedule:
-    - cron: "29 2 * * 4"
+    - cron: "29 1 * * 4"
       timezone: Europe/Stockholm
   workflow_dispatch:
     inputs:
