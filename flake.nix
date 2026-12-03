@@ -92,7 +92,7 @@
             # Adapter fixtures: save <adapter> from the local store, update its rows, or diff the reader.
             fixture = ''uv run --locked --group parse allabiografer-fixture "$@"'';
             # The weekly newsletter: previews, or with --send, PostHog batches (POSTHOG_* variables).
-            newsletter = ''uv run --locked allabiografer-newsletter "$@"'';
+            newsletter = ''uv run --locked --group parse allabiografer-newsletter "$@"'';
             serve = ''python3 -m http.server "''${1:-8000}" --bind 127.0.0.1 -d data/allabiografer/www'';
             # Push the server image with data/allabiografer/www as a layer, then deploy it to Fly
             # (FLY_API_TOKEN; FLY_APP, default allabiografer-se). The image is built for Fly's x86_64.

@@ -6,10 +6,6 @@ on:
       timezone: Europe/Stockholm
   workflow_dispatch:
     inputs:
-      stage_backend:
-        description: Stage existing newsletter credentials in Fly without deploying
-        type: boolean
-        default: false
       email:
         description: Send only to this subscriber (leave blank to send to all subscribers)
         type: string
@@ -22,35 +18,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  stage-backend:
-    if: github.event_name == 'workflow_dispatch' && inputs.stage_backend
-    runs-on: ubuntu-latest
-    steps:
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Stage newsletter credentials in Fly
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
-          POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import subprocess
-
-          names = ("POSTHOG_PERSONAL_API_KEY", "POSTHOG_PROJECT_ID")
-          values = [os.environ[name] for name in names]
-          if any(not value or "\n" in value for value in values):
-              raise SystemExit("Missing or invalid newsletter configuration")
-          subprocess.run(
-              ["flyctl", "secrets", "import", "--stage", "--app", "allabiografer-se"],
-              input="".join(f"{name}={value}\n" for name, value in zip(names, values)),
-              text=True,
-              check=True,
-          )
-          PY
-
   send:
-    if: "!inputs.stage_backend && (github.event_name == 'workflow_dispatch' || vars.NEWSLETTER_ENABLED == 'true')"
+    if: github.event_name == 'workflow_dispatch' || vars.NEWSLETTER_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
