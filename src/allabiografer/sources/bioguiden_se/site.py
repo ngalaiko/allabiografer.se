@@ -290,6 +290,8 @@ _SITES = {
     ),
 }
 _EMPTY_PROGRAMME_NAME_ALIASES = {"175b7dda-690f-4546-a589-70900b209bcf": "Folkets Hus Bio"}
+# Bioguiden's unlisted Varberg record misspells both the venue and the street.
+_VARBERG = "93a5d081-ee80-4e0d-8cf6-5b1fd61c58f6"
 _START = re.compile(r"\b\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\b")
 
 
@@ -334,11 +336,13 @@ def _parse_pages(get, *, sites=None) -> Iterator[Screening | Venue | Film]:
             # Unlisted cinemas can leave the dropdown on the last venue visited.
             # In that case identify the requested cinema by its own details instead.
             address = soup.select_one("#biografadress address")
+            name = cinema.get_text(" ", strip=True).split(",", 1)[0]
+            street = next(address.stripped_strings, "") if address is not None else ""
+            matches_details = (
+                name in {venue.name, _EMPTY_PROGRAMME_NAME_ALIASES.get(theatre_id)} and street == venue.address
+            ) or (theatre_id == _VARBERG and (name, street) == ("Varbersg Teater", "Engelbrekstgatan 7"))
             if matches_selection or (
-                cinema.get_text(" ", strip=True).split(",", 1)[0]
-                in {venue.name, _EMPTY_PROGRAMME_NAME_ALIASES.get(theatre_id)}
-                and address is not None
-                and next(address.stripped_strings, "") == venue.address
+                matches_details
                 and selected is not None
                 and soup.select_one(f'#SearchTheatreDropDown option[value="{expected}"]') is None
             ):
@@ -462,7 +466,7 @@ def poster(data: bytes) -> bytes | None:
 _FACTS = {"Regi": "directors", "Originaltitel": "title_original", "Genre": "genres", "Åldersgräns": "age_rating"}
 
 
-def facts(html: str) -> dict:
+def facts(html: str | bytes) -> dict:
     """Credits and facts from a film page's "Filminformation" list."""
     found = {}
     for item in BeautifulSoup(html, "html.parser").select("#filminformation li"):
