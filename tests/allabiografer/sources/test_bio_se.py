@@ -32,8 +32,12 @@ def test_movie_carries_every_field_the_listing_states(tmp_path):
         "city": "Alafors",
         "street_address": "Ledetvägen 6",
     }
-    (tmp_path / "cinemas.json").write_text(json.dumps({"cinemas": [cinema]}))
-    (tmp_path / "programme-16484.json").write_text(json.dumps({"movies": [{"movie": MOVIE, "sessions": [SESSION]}]}))
+    karlskoga = cinema | {"id": 8776, "title": "Karlskoga Saga Bio", "city": "Karlskoga"}
+    (tmp_path / "cinemas.json").write_text(json.dumps({"cinemas": [cinema, karlskoga]}))
+    programme = json.dumps({"movies": [{"movie": MOVIE, "sessions": [SESSION]}]})
+    (tmp_path / "programme-16484.json").write_text(programme)
+    # Old captures may still contain Karlskoga after the move to its own site.
+    (tmp_path / "programme-8776.json").write_text(programme)
 
     (row,) = rows(tmp_path, date(2026, 11, 26))
 

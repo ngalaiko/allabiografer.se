@@ -6,7 +6,8 @@ from ...schedule import checked
 from .._shared import capture_json
 
 DISTRICTS = {"Älvsjö", "Årsta", "Bromma", "Hägersten", "Johanneshov", "Kista", "Skärholmen"}
-OTHER_PROGRAMME_IDS = _OTHER_PROGRAMME_IDS | {2407, 2411, 2065}  # Bio Roy, Vingen, and Spegeln.
+# Bio Roy, Vingen, Spegeln, and Saga Bio Karlskoga have other programme sources.
+OTHER_PROGRAMME_IDS = _OTHER_PROGRAMME_IDS | {2407, 2411, 2065, 8776}
 
 
 def programme_city(venue):
