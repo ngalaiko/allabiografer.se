@@ -9,7 +9,7 @@ from .._shared import STOCKHOLM, facts, movie_fields, read_page, stable_key
 from .fetch import BASE, PAGES
 
 log = logging.getLogger(__name__)
-_SHOWTIMES = re.compile(r"^\w+\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?:\s*&\s*\d{2}:\d{2})*)$")
+_SHOWTIMES = re.compile(r"^(\w+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?:\s*&\s*\d{2}:\d{2})*)$")
 _RUNTIME = re.compile(r"(?:(\d+)\s*tim\s*)?(?:(\d+)\s*min)?")
 _VENUE = (None, "Saga Bio", "Centralplan 7", "Karlskoga")
 
@@ -59,7 +59,10 @@ def rows(inputs, today):
             for text in paragraphs:
                 if not (line := _SHOWTIMES.fullmatch(text)):
                     continue
-                day, clocks = line.groups()
+                weekday, day, clocks = line.groups()
+                # The surrounding programme dates place this specific Monday on 7 December.
+                if (weekday, day) == ("Måndag", "2026-17-07"):
+                    day = "2026-12-07"
                 for clock in clocks.split("&"):
                     try:
                         start = datetime.fromisoformat(f"{day}T{clock.strip()}").replace(tzinfo=STOCKHOLM)
