@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: newsletter
@@ -37,8 +38,19 @@ jobs:
           POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
           POSTHOG_NEWSLETTER_WORKFLOW: ${{ vars.POSTHOG_NEWSLETTER_WORKFLOW }}
           EMAIL: ${{ inputs.email }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=(--production --send)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # Reruns keep the original creation time. Use the Thursday on or before that date.
+            created_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at // empty')
+            : "${created_at:?Missing workflow run creation time}"
+            local_date=$(TZ=Europe/Stockholm date --date="$created_at" '+%F %u')
+            read -r run_date weekday <<< "$local_date"
+            thursday=$(TZ=Europe/Stockholm date --date="$run_date $(( (weekday + 3) % 7 )) days ago" +%F)
+            echo "Using Stockholm Thursday $thursday for scheduled newsletter"
+            args+=(--date "$thursday")
+          fi
           if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); fi
           nix run .#newsletter -- "${args[@]}"
       - uses: actions/upload-artifact@v4
