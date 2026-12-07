@@ -960,7 +960,7 @@ def _prepare_programme_blocks(
 ) -> list[dict]:
     """Prepare template-ready block dicts for a programme page."""
 
-    now = datetime.now(tz=SWEDEN_TZ)
+    now = sd.generated_at.timestamp()
     day_indices = {day: index for index, day in enumerate(days)}
     filtered = [s for s in screenings if s.date in day_indices]
     variants = _variants(filtered)
@@ -985,11 +985,8 @@ def _prepare_programme_blocks(
     movie_cinemas: dict[tuple[int, str, str, int | None], dict[tuple[str, str], dict[int, list[tuple[time, str]]]]] = (
         defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     )
-    # Ranking score: each screening contributes more the sooner it is, so films
-    # playing a lot in the near columns float to the top rather than films that
-    # are blank for weeks and then burst with screenings far in the future.
-    movie_score: dict[tuple[int, str, str, int | None], float] = defaultdict(float)
-    movie_earliest: dict[tuple[int, str, str, int | None], tuple[date, time]] = {}
+    film_score: dict[int, float] = defaultdict(float)
+    film_earliest: dict[int, float] = defaultdict(lambda: float("inf"))
     block_profiles: dict[tuple[int, str, str, int | None], tuple] = {}
     screens = {(s.city, s.cinema_name, s.date, s.time, s.ticket_url): s.screen for s in filtered if s.screen}
     for s in filtered:
@@ -1001,10 +998,11 @@ def _prepare_programme_blocks(
             _merge_profiles(block_profiles[block_key], profile) if block_key in block_profiles else profile
         )
         movie_cinemas[block_key][(s.city, s.cinema_name)][day_idx].append((s.time, s.ticket_url))
-        movie_score[block_key] += 1.0 / (1 + day_idx)
-        key = (s.date, s.time)
-        if block_key not in movie_earliest or key < movie_earliest[block_key]:
-            movie_earliest[block_key] = key
+        start = datetime.combine(s.date, s.time, tzinfo=SWEDEN_TZ).timestamp()
+        if start > now:
+            # A screening 24 hours away contributes half as much as one about to start.
+            film_score[s.tmdb_id] += 1 / (1 + (start - now) / 86400)
+            film_earliest[s.tmdb_id] = min(start, film_earliest[s.tmdb_id])
 
     if not movie_cinemas and movie_id is not None:
         # A film page still describes the work when no tickets are published.
@@ -1012,18 +1010,11 @@ def _prepare_programme_blocks(
         movie_cinemas[block_key] = {}
 
     # Films rank by all their variants together; variants of one film stay adjacent.
-    film_score: dict[int, float] = defaultdict(float)
-    film_earliest: dict[int, tuple[date, time]] = {}
-    for (tmdb_id, *_), score in movie_score.items():
-        film_score[tmdb_id] += score
-    for (tmdb_id, *_), earliest in movie_earliest.items():
-        film_earliest[tmdb_id] = min(earliest, film_earliest.get(tmdb_id, earliest))
-
     def _rank(bk: tuple[int, str, str, int | None]) -> tuple:
         tmdb_id, identity, label, runtime = bk
         return (
             -film_score[tmdb_id],
-            film_earliest.get(tmdb_id, (sd.today, time.min)),
+            film_earliest[tmdb_id],
             tmdb_id,
             bool(label),
             label.casefold(),
@@ -1088,7 +1079,7 @@ def _prepare_programme_blocks(
                 # Mark past times
                 for p in positions:
                     dt = datetime.combine(days[day_idx], time(*map(int, p["label"].split(":"))), tzinfo=SWEDEN_TZ)
-                    p["past"] = dt < now
+                    p["past"] = dt.timestamp() <= now
                     p["start"] = dt.isoformat()
                     p["screen"] = screens.get((cinema_city, cinema_name, dt.date(), dt.time(), p["url"]))
                 h = _cell_min_height(positions)

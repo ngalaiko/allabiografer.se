@@ -1,5 +1,5 @@
 import io
-from datetime import date
+from datetime import date, datetime
 from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup
@@ -7,7 +7,8 @@ from PIL import Image
 
 from allabiografer.graph import DATA
 from allabiografer.merge import merge_datasets
-from allabiografer.render import render
+from allabiografer.render import render, site_data
+from allabiografer.site import pages
 
 DAY = date(2026, 12, 1)
 STATIC = DATA.parents[1] / "src" / "allabiografer" / "site" / "static" / "i"
@@ -79,6 +80,30 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     assert len(list((tmp_path / "assets").iterdir())) == 6
     with Image.open(next(link for link in posters if "-" not in link.stem)) as image:
         assert (image.format, image.size) == ("WEBP", (250, 354))
+
+
+def test_programme_ranks_films_by_number_and_proximity_of_upcoming_screenings(graph, parsed, tmp_path):
+    listings = {
+        "Två visningar i morgon": ["02T12:00", "02T13:00"],
+        "Visning i eftermiddag": ["01T14:00"],
+        "Visning i kväll": ["01T09:00", "01T11:00", "01T20:00"],
+        "Visningar nästa vecka": ["07T12:00", "07T14:00", "07T16:00"],
+        "Redan visad": ["01T09:00", "01T11:00"],
+    }
+    films = {
+        str(i): ({"name": name}, [("Bio Rio", f"2026-12-{start}:00+01:00") for start in starts])
+        for i, (name, starts) in enumerate(listings.items())
+    }
+    merged = merge_datasets(graph, None, [parsed(graph, "x", ["Bio Rio"], films)], DAY)
+    out = tmp_path / "www"
+    sd = site_data(graph, merged, out, today=DAY)
+    sd.generated_at = datetime(2026, 12, 1, 12, tzinfo=pages.SWEDEN_TZ)
+
+    pages.build(sd)
+
+    for path in ("stad/stockholm/index.html", "stad/stockholm/bio-rio/index.html"):
+        programme = BeautifulSoup((out / path).read_text(), "html.parser")
+        assert [title.get_text() for title in programme.select(".schedule-film h2")] == list(listings)
 
 
 def test_banners_and_placeholders_are_no_posters(graph):
