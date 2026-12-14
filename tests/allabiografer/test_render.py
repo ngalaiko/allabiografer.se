@@ -82,11 +82,12 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
         assert (image.format, image.size) == ("WEBP", (250, 354))
 
 
-def test_programme_ranks_films_by_number_and_proximity_of_upcoming_screenings(graph, parsed, tmp_path):
+def test_programme_ranks_films_by_next_day_then_number_and_proximity_of_screenings(graph, parsed, tmp_path):
     listings = {
-        "Två visningar i morgon": ["02T12:00", "02T13:00"],
+        "Två visningar i kväll": ["01T18:00", "01T21:00"],
         "Visning i eftermiddag": ["01T14:00"],
         "Visning i kväll": ["01T09:00", "01T11:00", "01T20:00"],
+        "Två visningar i morgon": ["01T10:00", "02T12:00", "02T13:00"],
         "Visningar nästa vecka": ["07T12:00", "07T14:00", "07T16:00"],
         "Redan visad": ["01T09:00", "01T11:00"],
     }

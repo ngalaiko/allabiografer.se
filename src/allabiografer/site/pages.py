@@ -986,7 +986,7 @@ def _prepare_programme_blocks(
         defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     )
     film_score: dict[int, float] = defaultdict(float)
-    film_earliest: dict[int, float] = defaultdict(lambda: float("inf"))
+    film_earliest: dict[int, tuple[int, float]] = defaultdict(lambda: (len(days), float("inf")))
     block_profiles: dict[tuple[int, str, str, int | None], tuple] = {}
     screens = {(s.city, s.cinema_name, s.date, s.time, s.ticket_url): s.screen for s in filtered if s.screen}
     for s in filtered:
@@ -1002,7 +1002,7 @@ def _prepare_programme_blocks(
         if start > now:
             # A screening 24 hours away contributes half as much as one about to start.
             film_score[s.tmdb_id] += 1 / (1 + (start - now) / 86400)
-            film_earliest[s.tmdb_id] = min(start, film_earliest[s.tmdb_id])
+            film_earliest[s.tmdb_id] = min((day_idx, start), film_earliest[s.tmdb_id])
 
     if not movie_cinemas and movie_id is not None:
         # A film page still describes the work when no tickets are published.
@@ -1012,9 +1012,11 @@ def _prepare_programme_blocks(
     # Films rank by all their variants together; variants of one film stay adjacent.
     def _rank(bk: tuple[int, str, str, int | None]) -> tuple:
         tmdb_id, identity, label, runtime = bk
+        first_day, first_start = film_earliest[tmdb_id]
         return (
+            first_day,
             -film_score[tmdb_id],
-            film_earliest[tmdb_id],
+            first_start,
             tmdb_id,
             bool(label),
             label.casefold(),
