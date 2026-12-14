@@ -104,8 +104,9 @@
               work=$(mktemp -d)
               trap 'rm -rf "$work"' EXIT
               # The site layer: /srv/www, readable by the server's user.
+              # Nginx uses file timestamps for Last-Modified and ETag. Give each release its own.
               tar -C "$site" --transform 's,^\.,srv/www,' --owner=0 --group=0 --mode=a+rX \
-                --sort=name --mtime=@0 -cf "$work/www.tar" .
+                --sort=name --mtime="@$(date +%s)" -cf "$work/www.tar" .
               # Credentials stay in this process: a throwaway config, not ~/.docker.
               export DOCKER_CONFIG="$work/docker"
               crane auth login registry.fly.io -u x -p "$FLY_API_TOKEN"
