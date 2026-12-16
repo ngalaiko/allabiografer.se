@@ -49,15 +49,16 @@ def _showtimes(
     for card in cards:
         when = datetime.fromisoformat(card.select_one(f"{_CARD}__time")["datetime"])
         booking = card.select_one(f"a{_CARD}__tickets[href]") or card.select_one(f"a{_CARD}__card-link[href]")
-        if booking is None:
+        if booking is None and f"{_CARD[1:]}--disabled" not in card["class"]:
             raise ValueError(f"svenskabio: missing booking link for {venue.name} on {day}")
-        wrapper = booking["href"]
-        (ticket,) = parse_qs(urlsplit(wrapper).query)["url"]
+        ticket = ""
+        if booking is not None:
+            (ticket,) = parse_qs(urlsplit(booking["href"]).query)["url"]
         show_id = card["data-showtime-id"].removesuffix("_sv")
         if (
             when.date().isoformat() != day
             or not show_id.isdecimal()
-            or ticket != f"https://biljetter.svenskabio.se/seat-plan/{show_id}"
+            or (booking is not None and ticket != f"https://biljetter.svenskabio.se/seat-plan/{show_id}")
         ):
             raise ValueError(f"svenskabio: inconsistent showtime {show_id} on {day}")
         if show_id in seen:

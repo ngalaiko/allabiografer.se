@@ -5,6 +5,7 @@ A failure means a reader changed what it makes of a site. If the change is inten
 """
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,34 @@ ADAPTERS = sorted(
 
 def test_every_adapter_has_a_fixture():
     assert sorted(path.name for path in fixtures.ROOT.iterdir() if path.is_dir()) == ADAPTERS
+
+
+def test_svenskabio_keeps_disabled_showtime_without_booking(tmp_path):
+    day = date(2026, 12, 16)
+    capture = tmp_path / "programme-3-all.json"
+    payload = {
+        "date": day.isoformat(),
+        "dateOptions": [{"value": day.isoformat()}],
+        "html": """
+        <article class="em-block-showtime-movie-card em-block-showtime-movie-card--disabled"
+                 data-showtime-id="3155_sv">
+          <time class="em-block-showtime-movie-card__time" datetime="2026-12-16T18:30:00+01:00"></time>
+          <span class="em-block-showtime-movie-card__screen">Salong 7</span>
+          <h2 class="em-block-showtime-movie-card__title">
+            <a href="https://svenskabio.se/filmer/example/">Example</a>
+          </h2>
+          <span class="em-block-showtime-movie-card__tickets">Biljetter</span>
+        </article>
+        """,
+    }
+    capture.write_text(json.dumps(payload))
+    (row,) = fixtures.snapshot("svenskabio_se", tmp_path, day)
+    assert (row["show"], row["ticket"]) == ("3-3155", "")
+
+    payload["html"] = payload["html"].replace(" em-block-showtime-movie-card--disabled", "")
+    capture.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="missing booking link"):
+        fixtures.snapshot("svenskabio_se", tmp_path, day)
 
 
 @pytest.mark.parametrize("adapter", ADAPTERS)
