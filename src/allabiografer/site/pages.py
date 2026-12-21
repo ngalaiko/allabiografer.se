@@ -732,6 +732,33 @@ def _build_index(env: Environment, sd: SiteData) -> None:
     write_page(out, "Alla biografer i Sverige – vad går på bio just nu?", lines)
 
 
+def _build_about(env: Environment, sd: SiteData) -> None:
+    out = sd.out_dir / "om" / "index.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    title = "Om Alla biografer"
+    description = (
+        "Alla biografer samlar bioprogram från hela Sverige. Välj en stad för att se vilka filmer som visas, "
+        "jämföra tider och boka biljetter hos biografen."
+    )
+    notice = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+    html = env.get_template("about.html").render(
+        title=title,
+        description=description,
+        canonical=_register(sd, out),
+        og_image=_abs(_card(sd, sd.out_dir)),
+        notice=notice,
+    )
+    out.write_text(html, encoding="utf-8")
+    lines = [
+        description,
+        "Idén kommer från [allekinos.de](https://allekinos.de/) av [Nikita Tonsky](https://tonsky.me/blog/allekinos/).",
+        "[Källkod på GitHub](https://github.com/ngalaiko/allabiografer.se)",
+        "Filminformation och affischer från [![TMDB](/i/tmdb.svg)](https://www.themoviedb.org/).",
+        notice,
+    ]
+    write_page(out, title, lines)
+
+
 # ---------------------------------------------------------------------------
 # Programme page data preparation
 # ---------------------------------------------------------------------------
@@ -1577,6 +1604,7 @@ def build(sd: SiteData) -> int:
     env = _make_env()
 
     _build_index(env, sd)
+    _build_about(env, sd)
     _build_programme_pages(env, sd)
     _build_newsletter_preferences(env, sd)
     _write_newsletter_cities(sd)

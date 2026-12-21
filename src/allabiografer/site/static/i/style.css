@@ -46,6 +46,13 @@ body { font: var(--cap-height-11) / 19px 'Fira Sans'; background: var(--backgrou
 .filter-close:hover { text-decoration: none; }
 .filter-close svg { width: 16px; height: 16px; }
 
+/** About **/
+.about { width: min(100%, 600px); margin-inline: auto; padding: 2em 20px; line-height: 1.5; }
+.about h1 { font-size: 1.6em; margin-top: 1em; }
+.about h2 { font-size: var(--cap-height-13); margin-top: 1.5em; }
+.about p { margin-top: 0.75em; }
+.about img { margin-top: 1.25em; }
+
 /** Index **/
 .index { width: 100%; min-height: 100vh; padding: 2em; display: flex; justify-content: center; }
 .index h1 { margin: 1em 0 0 0; line-height: 2em; font-weight: 400; }

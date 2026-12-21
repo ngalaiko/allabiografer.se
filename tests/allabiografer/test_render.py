@@ -49,6 +49,20 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     # The styles and scripts are published unchanged.
     assert (out / "i" / "style.css").read_bytes() == (STATIC / "style.css").read_bytes()
     cinema = (out / "stad" / "stockholm" / "bio-rio" / "index.html").read_text()
+    footer = BeautifulSoup(cinema, "html.parser").footer
+    assert footer.select_one('a[href="/om/"]')
+    assert "TMDB" not in footer.text
+    assert "allekinos" not in footer.text
+    assert "Källkod" not in footer.text
+    about = BeautifulSoup((out / "om" / "index.html").read_text(), "html.parser")
+    assert about.select_one('a[href="https://allekinos.de/"]')
+    assert about.select_one('main a[href="https://tonsky.me/blog/allekinos/"]').text == "Nikita Tonsky"
+    assert about.select_one('main a[href="https://github.com/ngalaiko/allabiografer.se"]')
+    logo = about.select_one('a[href="https://www.themoviedb.org/"] img')
+    assert (out / logo["src"].lstrip("/")).is_file()
+    notice = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+    assert notice in about.text
+    assert notice in (out / "om" / "index.md").read_text()
     assert 'class="schedule-film"' in cinema
     assert ">18:00<" in cinema
     assert "Engelskt tal • Svensk text" in cinema

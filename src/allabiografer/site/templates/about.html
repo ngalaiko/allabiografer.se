@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="about">
+  <a href="/">← Alla städer</a>
+  <h1>{{ title }}</h1>
+  <p>{{ description }}</p>
+  <p>Idén kommer från <a href="https://allekinos.de/">allekinos.de</a> av <a href="https://tonsky.me/blog/allekinos/">Nikita Tonsky</a>.</p>
+  <p><a href="https://github.com/ngalaiko/allabiografer.se">Källkod på GitHub</a></p>
+  <h2>Filminformation och affischer</h2>
+  <p>Vi kompletterar biografernas uppgifter med filminformation och affischer från <a href="https://www.themoviedb.org/">The Movie Database (TMDB)</a>.</p>
+  <a href="https://www.themoviedb.org/"><img src="/i/tmdb.svg" width="123" alt="TMDB"></a>
+  <p lang="en">{{ notice }}</p>
+</main>
+{% endblock %}
