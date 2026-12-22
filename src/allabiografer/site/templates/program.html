@@ -40,7 +40,7 @@
 </header>
 {% for film in films %}
 {% set multiple = film.sections|length > 1 %}
-<article{% if days %} class="schedule-film" style="--film-rows: {{ film.rows }};"{% else %} class="empty-film"{% endif %}>
+<article{% if days %} class="schedule-film" style="--film-rows: {{ film.sections|length + 2 }};"{% else %} class="empty-film"{% endif %}>
 <div class="film-title">
 <h2>{% for anchor in film.anchors %}<span id="{{ anchor }}" style="scroll-margin-top:120px"></span>{% endfor %}{% if canonical and canonical.endswith(film.film_url) %}{{ film.film_title }}{% else %}<a href="{{ film.film_url }}" title="{{ film.film_title }}">{{ film.film_title }}</a>{% endif %}{% if not multiple and film.variant %} <span class="film-variant">({{ film.variant }})</span>{% endif %}</h2>
 </div>
@@ -56,9 +56,11 @@
 </div>
 </div>
 {% for block in film.sections %}
-{% if multiple %}<h3 class="version-title" style="grid-row: {{ block.row }};"><span>{{ block.variant }}</span></h3>{% endif %}
+{% if block.cinemas %}
+<div class="schedule-version">
+{% if multiple %}<h3 class="version-title"><span>{{ block.variant }}</span></h3>{% endif %}
 {% for cinema in block.cinemas %}
-<section class="schedule-cinema" aria-label="{{ cinema.name }}" style="--cinema-row: {{ block.row + loop.index }}; --cinema-height: {{ cinema.min_height }}px;">
+<section class="schedule-cinema" aria-label="{{ cinema.name }}" style="--cinema-height: {{ cinema.min_height }}px;">
 <div class="cinema-name">
 {% if multiple and cinema.city_name %}
 <a href="{{ cinema.city_url }}">{{ cinema.city_name }}</a>
@@ -80,6 +82,8 @@
 </div>
 </section>
 {% endfor %}
+</div>
+{% endif %}
 {% endfor %}
 {% if not days and programme_note %}<p class="no-screenings">{{ programme_note }}</p>{% endif %}
 </article>

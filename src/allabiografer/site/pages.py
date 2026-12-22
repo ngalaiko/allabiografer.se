@@ -1180,17 +1180,14 @@ def _programme_films(blocks: list[dict]) -> list[dict]:
         info = " • ".join(
             markup for part, markup in zip(first["mi_parts"], first["mi_html"], strict=True) if part in common
         )
-        row = 2  # Title and overview precede the schedule.
         sections = []
         for version in versions:
             label = version["variant"]
             if len(versions) > 1:
                 details = [part for part in version["mi_parts"] if part not in common]
                 label = " · ".join(dict.fromkeys([*filter(None, label.split(" · ")), *details])) or "Övriga visningar"
-                row += 1
-            sections.append({"variant": label, "row": row, "cinemas": version["cinemas"]})
-            row += len(version["cinemas"])
-        films.append({**first, "mi": info, "sections": sections, "rows": row})
+            sections.append({"variant": label, "cinemas": version["cinemas"]})
+        films.append({**first, "mi": info, "sections": sections})
     return films
 
 
