@@ -751,6 +751,7 @@ def _build_about(env: Environment, sd: SiteData) -> None:
     out.write_text(html, encoding="utf-8")
     lines = [
         description,
+        "Frågor eller rättelser? [nikita@galaiko.rocks](mailto:nikita@galaiko.rocks?subject=allabiografer.se)",
         "Idén kommer från [allekinos.de](https://allekinos.de/) av [Nikita Tonsky](https://tonsky.me/blog/allekinos/).",
         "[Källkod på GitHub](https://github.com/ngalaiko/allabiografer.se)",
         "Filminformation och affischer från [![TMDB](/i/tmdb.svg)](https://www.themoviedb.org/).",

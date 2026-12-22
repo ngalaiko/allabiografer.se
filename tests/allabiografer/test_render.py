@@ -51,10 +51,9 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     cinema = (out / "stad" / "stockholm" / "bio-rio" / "index.html").read_text()
     footer = BeautifulSoup(cinema, "html.parser").footer
     assert footer.select_one('a[href="/om/"]')
-    assert "TMDB" not in footer.text
-    assert "allekinos" not in footer.text
-    assert "Källkod" not in footer.text
+    assert footer.get_text(strip=True) == "Om sidan"
     about = BeautifulSoup((out / "om" / "index.html").read_text(), "html.parser")
+    assert about.select_one('main a[href="mailto:nikita@galaiko.rocks?subject=allabiografer.se"]')
     assert about.select_one('a[href="https://allekinos.de/"]')
     assert about.select_one('main a[href="https://tonsky.me/blog/allekinos/"]').text == "Nikita Tonsky"
     assert about.select_one('main a[href="https://github.com/ngalaiko/allabiografer.se"]')

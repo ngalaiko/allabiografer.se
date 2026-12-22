@@ -222,4 +222,3 @@ h2 { font-size: var(--cap-height-13); font-weight: 600; margin-bottom: 7px; }
 .site-footer { padding: 2em 20px 1em; margin-top: auto; color: var(--muted); font-size: var(--cap-height-10); text-align: center; line-height: 2; }
 .site-footer a { color: var(--muted); text-decoration: none; }
 .site-footer a:hover { color: var(--hover); }
-.site-footer .sep { margin: 0 0.6em; color: var(--muted); }
