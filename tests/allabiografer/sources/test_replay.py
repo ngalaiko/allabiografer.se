@@ -51,6 +51,33 @@ def test_svenskabio_keeps_disabled_showtime_without_booking(tmp_path):
         fixtures.snapshot("svenskabio_se", tmp_path, day)
 
 
+def test_roxy_uses_programme_when_movie_details_are_empty(tmp_path):
+    day = date(2026, 12, 22)
+    show = {
+        "show_locked": 0,
+        "title": "Wallace & Gromit",
+        "show_time": "2026-12-26T11:00:00Z",
+        "movie_id": 7569,
+        "running_time": 52,
+        "rating_name": "Barntillåten",
+    }
+    programme = [show | {"show_time_id": show_id} for show_id in (62591, 62592)]
+    (tmp_path / "programme.json").write_text(json.dumps({"resultCode": 0, "data": programme}))
+    (tmp_path / "movie-7569.json").write_text(json.dumps({"resultCode": 0, "data": []}))
+
+    rows = fixtures.snapshot("roxy_bio", tmp_path, day)
+
+    assert {row["ticket"] for row in rows} == {
+        "https://boka.roxy.bio/#/book/62591",
+        "https://boka.roxy.bio/#/book/62592",
+    }
+    for row in rows:
+        assert row["capture"] == "programme.json"
+        assert row["fields"]["name"] == "Wallace & Gromit"
+        assert row["fields"]["duration"] == "PT52M"
+        assert row["fields"]["contentRating"] == "Barntillåten"
+
+
 @pytest.mark.parametrize("adapter", ADAPTERS)
 def test_adapter_reads_its_saved_pages(adapter, tmp_path):
     day = fixtures.unpack(adapter, tmp_path)

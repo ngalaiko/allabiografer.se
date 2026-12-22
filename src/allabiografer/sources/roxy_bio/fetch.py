@@ -28,5 +28,6 @@ def fetch_pages(session, inputs, today, *, selectors=None):
             inputs / name,
             params={"cinema_id": 12, "movie_id": movie_id},
         )
-        if not any(int(row["movie_id"]) == movie_id for row in response_rows(data, name)):
+        details = response_rows(data, name)
+        if details != [] and not any(int(row["movie_id"]) == movie_id for row in details):
             raise ValueError(f"Roxy Bio details missing in {name}")

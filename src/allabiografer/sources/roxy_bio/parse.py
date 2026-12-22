@@ -24,10 +24,13 @@ def rows(inputs, today):
             continue
         seen.add(show)
         movie_id = int(row["movie_id"])
-        capture = f"movie-{movie_id}.json"
         if movie_id not in movies:
+            capture = f"movie-{movie_id}.json"
             details = response_rows(json.loads((inputs / capture).read_bytes()), capture)
-            detail = next(item for item in details if int(item["movie_id"]) == movie_id)
+            if details == []:
+                detail, capture = {}, programme
+            else:
+                detail = next(item for item in details if int(item["movie_id"]) == movie_id)
             description = BeautifulSoup(detail.get("description") or "", "html.parser").get_text(" ", strip=True)
             credits = {
                 role: [name.strip() for name in (detail.get(field) or "").split(",") if name.strip()]
@@ -46,7 +49,8 @@ def rows(inputs, today):
                 fields["image"] = f"{_BASE}/media/posters/{movie_id}/{poster}"
             if rating := detail.get("rating_name") or row.get("rating_name"):
                 fields["contentRating"] = rating
-            movies[movie_id] = fields
+            movies[movie_id] = capture, fields
+        capture, fields = movies[movie_id]
         yield (
             (None, _VENUE.name, _VENUE.address, _VENUE.city),
             show,
@@ -55,6 +59,6 @@ def rows(inputs, today):
             *facts(language=row.get("audio_lang") or "", subtitles=row.get("subtitle_lang") or ""),
             str(movie_id),
             capture,
-            movies[movie_id],
+            fields,
             programme,
         )
