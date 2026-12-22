@@ -58,7 +58,7 @@
 {% for block in film.sections %}
 {% if block.cinemas %}
 <div class="schedule-version">
-{% if multiple %}<h3 class="version-title"><span>{{ block.variant }}</span></h3>{% endif %}
+{% if multiple and block.variant %}<h3 class="version-title"><span>{{ block.variant }}</span></h3>{% endif %}
 {% for cinema in block.cinemas %}
 <section class="schedule-cinema" aria-label="{{ cinema.name }}" style="--cinema-height: {{ cinema.min_height }}px;">
 <div class="cinema-name">

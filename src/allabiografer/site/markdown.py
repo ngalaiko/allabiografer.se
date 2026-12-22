@@ -44,9 +44,9 @@ def write_programme(
         if film["full_desc"]:
             lines.append(text(film["full_desc"]))
         for block in variants:
-            show_variant = len(variants) > 1 or bool(block["variant"])
+            show_variant = bool(block["variant"])
             if show_variant:
-                lines.append(f"### {text(block['variant'] or 'Övriga visningar')}")
+                lines.append(f"### {text(block['variant'])}")
             if block["mi_text"]:
                 lines.append(text(block["mi_text"]))
             for cinema in block["cinemas"]:

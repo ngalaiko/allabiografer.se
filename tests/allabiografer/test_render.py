@@ -100,6 +100,7 @@ def test_programme_shares_one_film_overview_across_versions(graph, parsed, tmp_p
         "a": (
             {"name": "Dune", "description": "Arrakis"},
             [
+                ("Bio Rio", "2026-12-02T15:00:00+01:00", ENGLISH),
                 ("Bio Rio", "2026-12-02T18:00:00+01:00", ENGLISH | {"videoFormat": ["70 mm"]}),
                 ("Aspen", "2026-12-02T21:00:00+01:00", ENGLISH | {"videoFormat": ["IMAX"]}),
             ],
@@ -114,6 +115,8 @@ def test_programme_shares_one_film_overview_across_versions(graph, parsed, tmp_p
         assert [h.text for h in page.select("article h2")] == ["Dune"]
         assert [p.text for p in page.select(".synopsis")] == ["Arrakis"]
         assert page.select_one(".film-meta").text == "Engelskt tal • Svensk text"
+        assert page.select_one("article .schedule-version > section:first-child time").text == "15:00"
+        assert "Övriga visningar" not in (out / path / "index.md").read_text()
         assert [(h.text, h.find_next_sibling("section").time.text) for h in page.select("article h3")] == [
             ("70 mm", "18:00"),
             ("IMAX", "21:00"),

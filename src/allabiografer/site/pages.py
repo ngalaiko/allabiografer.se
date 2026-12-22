@@ -1185,7 +1185,7 @@ def _programme_films(blocks: list[dict]) -> list[dict]:
             label = version["variant"]
             if len(versions) > 1:
                 details = [part for part in version["mi_parts"] if part not in common]
-                label = " · ".join(dict.fromkeys([*filter(None, label.split(" · ")), *details])) or "Övriga visningar"
+                label = " · ".join(dict.fromkeys([*filter(None, label.split(" · ")), *details]))
             sections.append({"variant": label, "cinemas": version["cinemas"]})
         films.append({**first, "mi": info, "sections": sections})
     return films
