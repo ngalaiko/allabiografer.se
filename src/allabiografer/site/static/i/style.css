@@ -89,6 +89,8 @@ h2 { font-size: var(--cap-height-13); font-weight: 600; margin-bottom: 7px; }
 .film-title { grid-column: 2 / 4; grid-row: 1; position: sticky; left: 20px; padding: 5px var(--schedule-inset) 0; background: var(--schedule-surface); border-left: 1px solid var(--border-color); }
 .film-title h2, .preferences-heading h1 { font-size: var(--cap-height-13); line-height: 19px; margin: 0 0 7px; }
 .film-variant { font-weight: inherit; }
+.version-title { grid-column: 2 / -1; font-size: var(--cap-height-11); font-weight: 600; background: var(--schedule-surface); border-top: 1px solid var(--border-color); border-left: 1px solid var(--border-color); }
+.version-title span { display: block; position: sticky; left: var(--frame); max-width: calc(100vw - var(--poster-column) - 2 * var(--frame)); padding: 6px var(--schedule-inset); }
 .film-meta, .film-description { font-size: var(--cap-height-9-5); line-height: 19px; }
 .film-meta { white-space: normal; }
 .film-overview, .schedule-cinema, .schedule-times { display: contents; }
@@ -183,6 +185,8 @@ h2 { font-size: var(--cap-height-13); font-weight: 600; margin-bottom: 7px; }
   .film-poster img, .film-poster .poster-placeholder { position: static; width: 52px; height: 74px; }
   .film-description { flex: 1; min-width: 0; position: static; padding: 0; border: 0; background: var(--background); }
   .schedule-film .film-description { max-width: none; }
+  .version-title { border: 0; border-bottom: 1px solid var(--border-color); }
+  .version-title span { max-width: 100vw; padding-block: 8px; }
   .schedule-cinema { display: block; border-bottom: 1px solid var(--border-color); }
   .cinema-name { top: calc(var(--header-height) + var(--film-height) + var(--schedule-top)); left: 0; width: 100vw; min-height: 0; border: 0; border-bottom: 1px solid var(--border-color); }
   .cinema-location { display: inline; }

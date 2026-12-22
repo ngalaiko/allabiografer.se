@@ -21,7 +21,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from html import escape
-from itertools import combinations
+from itertools import combinations, groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -1158,7 +1159,8 @@ def _prepare_programme_blocks(
                 "film_title": film_title,
                 "variant": variant,
                 "film_url": film_url,
-                "mi": " • ".join(mi_html),
+                "mi_html": mi_html,
+                "mi_parts": mi_parts,
                 "mi_text": " • ".join(mi_parts),
                 "desc": desc,
                 "full_desc": full_desc,
@@ -1167,6 +1169,29 @@ def _prepare_programme_blocks(
         )
 
     return blocks
+
+
+def _programme_films(blocks: list[dict]) -> list[dict]:
+    films = []
+    for _, group in groupby(blocks, key=itemgetter("film_url")):
+        versions = list(group)
+        first = versions[0]
+        common = set.intersection(*(set(v["mi_parts"]) for v in versions))
+        info = " • ".join(
+            markup for part, markup in zip(first["mi_parts"], first["mi_html"], strict=True) if part in common
+        )
+        row = 2  # Title and overview precede the schedule.
+        sections = []
+        for version in versions:
+            label = version["variant"]
+            if len(versions) > 1:
+                details = [part for part in version["mi_parts"] if part not in common]
+                label = " · ".join(dict.fromkeys([*filter(None, label.split(" · ")), *details])) or "Övriga visningar"
+                row += 1
+            sections.append({"variant": label, "row": row, "cinemas": version["cinemas"]})
+            row += len(version["cinemas"])
+        films.append({**first, "mi": info, "sections": sections, "rows": row})
+    return films
 
 
 def _write_programme(
@@ -1222,7 +1247,7 @@ def _write_programme(
         city=city,
         days=days,
         num_days=max(1, len(page_days)),
-        blocks=blocks,
+        films=_programme_films(blocks),
         programme_note=programme_note,
         empty_context=empty_context or [],
     )

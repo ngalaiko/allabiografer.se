@@ -95,6 +95,34 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
         assert (image.format, image.size) == ("WEBP", (250, 354))
 
 
+def test_programme_shares_one_film_overview_across_versions(graph, parsed, tmp_path):
+    films = {
+        "a": (
+            {"name": "Dune", "description": "Arrakis"},
+            [
+                ("Bio Rio", "2026-12-02T18:00:00+01:00", ENGLISH | {"videoFormat": ["70 mm"]}),
+                ("Aspen", "2026-12-02T21:00:00+01:00", ENGLISH | {"videoFormat": ["IMAX"]}),
+            ],
+        )
+    }
+    merged = merge_datasets(graph, None, [parsed(graph, "x", ["Bio Rio", "Aspen"], films)], DAY)
+    out = tmp_path / "www"
+    render(graph, merged, out, today=DAY)
+
+    for path in ("film/dune", "stad/stockholm"):
+        page = BeautifulSoup((out / path / "index.html").read_text(), "html.parser")
+        assert [h.text for h in page.select("article h2")] == ["Dune"]
+        assert [p.text for p in page.select(".synopsis")] == ["Arrakis"]
+        assert page.select_one(".film-meta").text == "Engelskt tal • Svensk text"
+        assert [(h.text, h.find_next_sibling("section").time.text) for h in page.select("article h3")] == [
+            ("70 mm", "18:00"),
+            ("IMAX", "21:00"),
+        ]
+    single = BeautifulSoup((out / "stad/stockholm/aspen/index.html").read_text(), "html.parser")
+    assert single.select_one("article h2").text == "Dune (IMAX)"
+    assert not single.select("article h3")
+
+
 def test_programme_ranks_films_by_next_day_then_number_and_proximity_of_screenings(graph, parsed, tmp_path):
     listings = {
         "Två visningar i kväll": ["01T18:00", "01T21:00"],
