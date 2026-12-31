@@ -26,11 +26,9 @@
 {% if programme_note and days %}<p class="programme-note">{{ programme_note }}</p>{% endif %}
 <header{% if days %} class="schedule-header"{% endif %}>
 <nav class="schedule-breadcrumbs" aria-label="Brödsmulor">
-<div class="breadcrumb-content">
 <a class="home" href="/" aria-label="Alla städer">{% include "home_icon.html" %}</a>
 <div class="breadcrumb-label">{{ breadcrumbs|safe }}</div>
 {% if clear_filter_url %}<a class="filter-close" href="{{ clear_filter_url }}" aria-label="Ta bort filter"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg></a>{% endif %}
-</div>
 </nav>
 {% if days %}
 <div class="schedule-dates">
@@ -40,7 +38,7 @@
 </header>
 {% for film in films %}
 {% set multiple = film.sections|length > 1 %}
-<article{% if days %} class="schedule-film" style="--film-rows: {{ film.sections|length + 2 }};"{% else %} class="empty-film"{% endif %}>
+<article class="{{ 'schedule-film' if days else 'empty-film' }}">
 <div class="film-title">
 <h2>{% for anchor in film.anchors %}<span id="{{ anchor }}" style="scroll-margin-top:120px"></span>{% endfor %}{% if canonical and canonical.endswith(film.film_url) %}{{ film.film_title }}{% else %}<a href="{{ film.film_url }}" title="{{ film.film_title }}">{{ film.film_title }}</a>{% endif %}{% if not multiple and film.variant %} <span class="film-variant">({{ film.variant }})</span>{% endif %}</h2>
 </div>
@@ -48,7 +46,7 @@
 {% if days or film.poster_url %}
 <div class="film-poster">{% if film.poster_url %}<img src="{{ film.poster_url }}" alt="" width="125" height="177"
   srcset="{{ film.poster_url|replace('.webp', '-104.webp') }} 104w, {{ film.poster_url|replace('.webp', '-125.webp') }} 125w, {{ film.poster_url }} 250w"
-  sizes="(max-width: 700px) 52px, 125px" loading="{{ 'eager' if loop.first else 'lazy' }}"{% if loop.first %} fetchpriority="high"{% endif %}>{% else %}<div class="poster-placeholder"></div>{% endif %}</div>
+  sizes="52px" loading="{{ 'eager' if loop.first else 'lazy' }}"{% if loop.first %} fetchpriority="high"{% endif %}>{% else %}<div class="poster-placeholder"></div>{% endif %}</div>
 {% endif %}
 <div class="film-description">
 {% if film.mi %}<div class="film-meta">{{ film.mi|safe }}</div>{% endif %}
