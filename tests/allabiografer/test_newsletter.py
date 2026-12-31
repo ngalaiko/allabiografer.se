@@ -11,7 +11,8 @@ from allabiografer import newsletter
 from allabiografer.newsletter import PostHog, edition
 
 
-def show(city, day, name, **film):
+def show(city, day, name, slug=None, **film):
+    film["identifier"] = [{"propertyID": "allabiografer:film", "value": slug or name.lower().replace(" ", "-")}]
     return {"city": city, "date": date.fromisoformat(day), "film": {"name": name, **film}}
 
 
@@ -43,7 +44,7 @@ def test_city_edition_excludes_films_screened_in_previous_month(edition_day):
         show("Stockholm", "2026-10-23", "Local debut", **debut),
         show("Stockholm", "2026-10-23", "Too late"),
         show("Stockholm", "2026-10-17", "Zebra", datePublished="2026-10-20"),
-        show("Stockholm", "2026-10-17", "Åter", datePublished="2026-01-01"),
+        show("Stockholm", "2026-10-17", "Åter", slug="åter-2", datePublished="2026-01-01"),
         show("Stockholm", "2026-10-17", "Unknown"),
     ]
     result = edition(shows, "Stockholm", date(2026, 10, edition_day))
@@ -57,8 +58,8 @@ def test_city_edition_excludes_films_screened_in_previous_month(edition_day):
     assert result["films"][3]["runtime"] == 123
     assert result["films"][3]["age_rating"] == "Från 15 år"
     movie_url = urlsplit(result["films"][2]["url"])
-    assert movie_url.fragment == "film-%C3%A5ter"
-    assert movie_url.path == "/stad/stockholm/"
+    assert not movie_url.fragment
+    assert movie_url.path == "/stad/stockholm/film/%C3%A5ter-2/"
     genre = result["films"][0]["genre_links"][0]
     assert genre["name"] == "Komedi"
     assert urlsplit(genre["url"]).path == "/stad/stockholm/genre/komedi/"

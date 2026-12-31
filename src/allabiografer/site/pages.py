@@ -156,7 +156,7 @@ def city_programme_url(city: str) -> str:
 
 
 def film_anchor(title: str) -> str:
-    """Stable fragment shared by city programmes and newsletter links."""
+    """Keep existing links to films within city programmes working."""
     return "film-" + title_key(title).replace(" ", "-")
 
 

@@ -14,8 +14,9 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from .graph import DATA, Graph
+from .merge import _slug
 from .model import title_key
-from .site.pages import BASE_URL, _slugify_sv, city_programme_url, film_anchor
+from .site.pages import BASE_URL, _slugify_sv, city_programme_url
 from .sources._shared import STOCKHOLM as _STOCKHOLM
 
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
@@ -102,7 +103,8 @@ def edition(shows: list[dict], city: str, today: date) -> dict:
         image = movie.get("image")
         if not film["poster"] and isinstance(image, str) and urlparse(image).scheme in {"http", "https"}:
             film["poster"] = image
-        film["url"] = newsletter_url(city_url + "#" + quote(film_anchor(film["title"])), start, "movie")
+        if "url" not in film:
+            film["url"] = newsletter_url(city_url + "film/" + quote(_slug(movie)) + "/", start, "movie")
         runtime = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", movie.get("duration") or "")
         for field, value in {
             "description": movie.get("description") or "",
