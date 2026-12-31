@@ -75,8 +75,8 @@ h2 { font-size: var(--cap-height-13); font-weight: 600; margin-bottom: 7px; }
 .schedule-header { position: sticky; top: 0; z-index: 40; background: var(--schedule-surface); }
 .schedule-breadcrumbs { position: sticky; left: 0; width: 100cqw; min-height: var(--schedule-nav-height); height: var(--schedule-nav-height); display: flex; align-items: center; gap: 5px; padding: 0 5px; background: var(--schedule-surface); }
 .schedule-dates, .schedule-times { display: grid; grid-template-columns: repeat(var(--day-count), var(--day-width)); }
-.schedule-dates > time:first-child { border-left: 1px solid var(--border-color); }
-.schedule-dates > time { min-height: var(--schedule-day-height); padding: 5px; line-height: 20px; text-align: center; background: var(--schedule-surface); border-block: 1px solid var(--border-color); border-right: 1px solid var(--border-color); }
+.schedule-dates > time { min-height: var(--schedule-day-height); padding: 5px; line-height: 20px; text-align: center; background: var(--schedule-surface); border-block: 1px solid var(--border-color); }
+.schedule-dates > time:not(:last-child) { border-right: 1px solid var(--border-color); }
 .film-title { position: sticky; display: flex; align-items: center; left: 0; width: 100cqw; height: var(--film-height); top: var(--header-height); z-index: 30; padding: 3px var(--schedule-inset); background: var(--schedule-surface); border-bottom: 1px solid var(--border-color); }
 .film-title h2, .preferences-heading h1 { font-size: var(--cap-height-13); line-height: 19px; margin: 0 0 7px; }
 .film-title h2 { margin: 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
