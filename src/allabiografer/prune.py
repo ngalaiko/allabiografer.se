@@ -99,10 +99,25 @@ def prune(graph: Graph, keep: int | None = None, budget: int = BUDGET) -> tuple[
             ),
             reverse=True,
         )
-        if not runs:
+        # Separate maintenance follows the same rule as inline pruning: wait for a clean update.
+        if not runs or any(
+            action.get("error") and action["endTime"] >= runs[0][0]
+            for path, action in actions.items()
+            if path.parent.name == "UpdateAction"
+        ):
             return 0, 0
         stored = {graph.path_of(key) for key in graph.store.list("schema/") if not registry(key)}
-        media = {path: graph.read(path) for path in stored if path.parent.name in ("ImageObject", "DataDownload")}
+        media_paths = [path for path in stored if path.parent.name in ("ImageObject", "DataDownload")]
+        documents = graph.store.get_many([graph.key(path) for path in media_paths])
+        media = dict(zip(media_paths, map(json.loads, documents), strict=True))
+        datasets = [path for path in stored if path.parent.name == "Dataset"]
+        graph.prefetch(datasets)
+        distributions = [
+            graph.resolve(path, value)
+            for path in datasets
+            if isinstance(value := graph.read(path).get("distribution"), dict) and "@id" in value
+        ]
+        graph.prefetch_content([media[path] for path in distributions if path in media])
 
     @cache
     def read(path: Path) -> dict:

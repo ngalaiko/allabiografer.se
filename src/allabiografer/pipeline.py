@@ -19,8 +19,8 @@ from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import copy_context
 from datetime import UTC, date, datetime
-from importlib import import_module
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from opentelemetry._logs import SeverityNumber
@@ -28,9 +28,10 @@ from opentelemetry._logs import SeverityNumber
 from allabiografer import session as _http
 
 from . import enrich as tmdb
+from ._capture import download
 from .code import source_code
 from .graph import DATA, Graph, media_type
-from .merge import build, combine
+from .merge import combine, finish
 from .parsing import parse_capture, site
 from .prune import prune
 from .render import render as render_site
@@ -43,27 +44,11 @@ from .telemetry import build_log, build_trace, span
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from .merge import Combined
+
 
 def timestamp() -> str:
     return datetime.now(UTC).isoformat()
-
-
-class Recorder:
-    """A requests-compatible session that remembers where each capture came from."""
-
-    def __init__(self, session):
-        self.session = session
-        self.headers = session.headers
-        self.origins: dict[str, tuple[str, str]] = {}
-
-    def note(self, name: str, url: str, content_type: str) -> None:
-        self.origins[name] = (url, content_type)
-
-    def get(self, url, **kwargs):
-        return self.session.get(url, **kwargs)
-
-    def post(self, url, **kwargs):
-        return self.session.post(url, **kwargs)
 
 
 @contextmanager
@@ -101,26 +86,20 @@ def instrument(graph: Graph, path: str) -> dict:
     return graph.ref(graph.put("SoftwareSourceCode", {"name": path, "isPartOf": graph.ref(source_code(graph))}))
 
 
-def fetch(graph: Graph, adapter: str, selected: list[Feed], day: date) -> Path:
+def fetch(graph: Graph, adapter: str, selected: list[Feed], day: date, *, deadline: float | None = None) -> Path:
     """Capture one adapter's selected feeds into a Dataset of DataDownloads."""
-    module = import_module(f".sources.{adapter}.fetch", __package__)
     about = [graph.ref(graph.path("DataFeed", feed.name)) for feed in selected]
     selectors = {feed.venue_id for feed in selected}
     fields = {
         "name": f"Download {site(adapter)}",
         "instrument": instrument(graph, f"src/allabiografer/sources/{adapter}/fetch.py"),
     }
-    with (
-        action(graph, "DownloadAction", fields) as outcome,
-        tempfile.TemporaryDirectory() as scratch,
-        _http.session() as session,
-    ):
+    with action(graph, "DownloadAction", fields) as outcome, tempfile.TemporaryDirectory() as scratch:
         inputs = Path(scratch)
-        recorder = Recorder(session)
-        module.fetch_pages(recorder, inputs, day, selectors=selectors)
+        origins = download(adapter, inputs, day, selectors, deadline)
         downloads = []
         for path in sorted(item for item in inputs.iterdir() if item.is_file()):
-            url, content_type = recorder.origins.get(path.name, ("", ""))
+            url, content_type = origins.get(path.name, ("", ""))
             downloads.append(
                 graph.put_bytes(path.read_bytes(), media_type(path.name, content_type), name=path.name, url=url)
             )
@@ -154,7 +133,7 @@ def inputs(graph: Graph, previous: Path | None, parsed: list[Path]) -> list[dict
     return [graph.ref(path) for path in ([previous] if previous else []) + parsed]
 
 
-def fetch_tmdb(graph: Graph, previous: Path | None, parsed: list[Path], day: date) -> Path:
+def fetch_tmdb(graph: Graph, previous: Path | None, parsed: list[Path], combined: Combined) -> Path:
     """Capture the TMDB answers and source posters that films missing critical details need."""
     fields = {
         "name": "Look up films on TMDB",
@@ -162,14 +141,13 @@ def fetch_tmdb(graph: Graph, previous: Path | None, parsed: list[Path], day: dat
         "instrument": instrument(graph, "src/allabiografer/enrich.py"),
     }
     with action(graph, "DownloadAction", fields) as outcome, _http.session() as session:
-        combined = combine(graph, previous, parsed, day)
         answers = tmdb.recording(graph, session)
-        tmdb.enrich_parts(graph, combined.films + combined.screenings, day, answers)
+        tmdb.enrich_parts(graph, combined.films + combined.screenings, combined.day, answers)
         capture = graph.put(
             "Dataset",
             {
                 "name": "TMDB answers",
-                "temporalCoverage": day.isoformat(),
+                "temporalCoverage": combined.day.isoformat(),
                 # Sorted: lookups run in parallel, and the same answers make the same capture.
                 "distribution": [graph.ref(path) for path in sorted(set(answers.used), key=str)],
             },
@@ -179,7 +157,7 @@ def fetch_tmdb(graph: Graph, previous: Path | None, parsed: list[Path], day: dat
 
 
 def merge(
-    graph: Graph, previous: Path | None, parsed: list[Path], day: date, capture: Path | None
+    graph: Graph, previous: Path | None, parsed: list[Path], combined: Combined, capture: Path | None
 ) -> tuple[Path, dict[str, str]]:
     fields = {
         "name": "Build programme",
@@ -187,7 +165,7 @@ def merge(
         "instrument": instrument(graph, "src/allabiografer/merge.py"),
     }
     with action(graph, "CreateAction", fields) as outcome:
-        dataset, warnings = build(graph, previous, parsed, day, capture)
+        dataset, warnings = finish(graph, previous, combined, capture)
         outcome["result"] = graph.ref(dataset)
     return dataset, warnings
 
@@ -197,15 +175,20 @@ def published(graph: Graph) -> Path | None:
 
     A render's result is the Dataset of the site's `WebPage`s; other steps' results hold none.
     """
-    renders = []
-    for path in graph.entities("CreateAction"):
-        record = graph.read(path)
-        if record.get("actionStatus") != COMPLETED or "@id" not in record.get("result", {}):
-            continue
-        result = graph.resolve(path, record["result"])
+    for result in _completed_results(graph, "CreateAction"):
         if graph.read(result).get("url") == SITE:
-            renders.append((record["endTime"], result))
-    return max(renders)[1] if renders else None
+            return result
+    return None
+
+
+def _completed_results(graph: Graph, kind: str) -> Iterator[Path]:
+    """Batch uncached action reads, then inspect result datasets newest first."""
+    results = []
+    for path, record in graph.records(kind):
+        if record.get("actionStatus") == COMPLETED and "@id" in record.get("result", {}):
+            results.append((record["endTime"], graph.resolve(path, record["result"])))
+    for _, result in sorted(results, reverse=True):
+        yield result
 
 
 def render(graph: Graph, merged: Path) -> Path:
@@ -244,15 +227,12 @@ SITES_AT_ONCE = 4
 
 def latest(graph: Graph) -> Path | None:
     """The result of the most recent completed run."""
-    runs = []
-    for path in graph.entities("UpdateAction"):
-        record = graph.read(path)
-        if record.get("actionStatus") == "https://schema.org/CompletedActionStatus" and "result" in record:
-            runs.append((record["endTime"], graph.resolve(path, record["result"])))
-    return max(runs)[1] if runs else None
+    return next(_completed_results(graph, "UpdateAction"), None)
 
 
-def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[Path, dict[str, str]]:
+def run(
+    graph: Graph, selected: list[Feed], *, previous: Path | None, source_budget: int | None = None
+) -> tuple[Path, dict[str, str]]:
     """Fan out into download and read per site; fan in to one build with the previous Programme.
 
     Returns the Programme and the problems to report, by site or feed. A failing site is
@@ -279,11 +259,12 @@ def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[P
             },
         )
         failures = {}
+        deadline = monotonic() + source_budget if source_budget is not None else None
 
         def site(adapter: str) -> Path | None:
             phase = "download"
             try:
-                captured = fetch(graph, adapter, by_adapter[adapter], day)
+                captured = fetch(graph, adapter, by_adapter[adapter], day, deadline=deadline)
                 phase = "parse"
                 return parse(graph, adapter, captured)
             except Exception as error:
@@ -299,17 +280,20 @@ def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[P
         # Sites are independent: several download at once, and their listings keep a stable order.
         # Each worker needs its own copy of the parent span's context.
         parent = copy_context()
+        order = sorted(by_adapter)
+        if deadline is not None:
+            # Give the largest programmes the longest window, without changing merge precedence.
+            order.sort(key=lambda adapter: -len(by_adapter[adapter]))
         with concurrent.futures.ThreadPoolExecutor(SITES_AT_ONCE) as pool:
-            parsed = [
-                found
-                for found in pool.map(lambda adapter: parent.copy().run(site, adapter), sorted(by_adapter))
-                if found is not None
-            ]
+            jobs = {adapter: pool.submit(parent.copy().run, site, adapter) for adapter in order}
+            parsed = [found for adapter in sorted(jobs) if (found := jobs[adapter].result()) is not None]
         if not parsed and previous is None:
             raise RuntimeError("Every adapter failed")
+        with span("Combine source listings"):
+            combined = combine(graph, previous, parsed, day)
         capture = None
         try:
-            capture = fetch_tmdb(graph, previous, parsed, day)
+            capture = fetch_tmdb(graph, previous, parsed, combined)
         except Exception as error:
             # Films stay as their sources state them.
             build_log(
@@ -319,11 +303,13 @@ def run(graph: Graph, selected: list[Feed], *, previous: Path | None) -> tuple[P
             )
             failures["tmdb"] = "".join(traceback.format_exception_only(error)).strip()
             print(f"tmdb: {failures['tmdb']}", file=sys.stderr)
-        result, warnings = merge(graph, previous, parsed, day, capture)
+        result, warnings = merge(graph, previous, parsed, combined, capture)
         failures |= warnings
         for name, warning in sorted(warnings.items()):
             print(f"{name}: {warning}", file=sys.stderr)
         outcome["result"] = graph.ref(result)
+        if failures:
+            outcome["error"] = {"@type": "Thing", "name": f"{len(failures)} update problem(s)"}
     return result, failures
 
 
@@ -342,10 +328,14 @@ def main() -> None:
     cli.add_argument("--fresh", action="store_true", help="Ignore the previous run's result")
     cli.add_argument("--render-only", action="store_true", help="Render the latest result without fetching")
     cli.add_argument("--no-render", action="store_true", help="Update the programme without rendering it")
+    cli.add_argument("--no-prune", action="store_true", help="Leave pruning to allabiografer-prune")
+    cli.add_argument("--source-budget", type=int, metavar="SECONDS", help="Shared time limit for source downloads")
     cli.add_argument("--keep", type=int, help="At most this many completed runs kept; default: as many as fit")
     cli.add_argument("--data", type=Path, default=DATA, help="Registry, site output and local store")
     cli.add_argument("--production", action="store_true", help="Use the production R2 store")
     args = cli.parse_args()
+    if args.source_budget is not None and args.source_budget <= 0:
+        cli.error("--source-budget must be positive")
     mode = "render" if args.render_only else "update" if args.no_render else "update-and-render"
     with build_trace(mode, production=args.production):
         _build(cli, args)
@@ -365,7 +355,9 @@ def _build(cli: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     except ValueError as error:
         cli.error(str(error))
     selected = [feed for feed in available if not args.cinema or feed.cinema in args.cinema]
-    result, failures = run(graph, selected, previous=None if args.fresh else latest(graph))
+    result, failures = run(
+        graph, selected, previous=None if args.fresh else latest(graph), source_budget=args.source_budget
+    )
     print(result)
     if not args.no_render:
         print(render(graph, result))
@@ -377,7 +369,7 @@ def _build(cli: argparse.ArgumentParser, args: argparse.Namespace) -> None:
             severity=SeverityNumber.WARN,
             **{"problem.count": len(failures)},
         )
-    else:
+    elif not args.no_prune:
         with span("Prune old runs"):
             entities, assets = prune(graph, args.keep)
             build_log("Pruning completed", **{"prune.entities.deleted": entities, "prune.assets.deleted": assets})

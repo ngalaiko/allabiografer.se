@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from allabiografer.enrich import Answers, enrich_parts, tmdb_movie, url
+from allabiografer.enrich import Answers, enrich_parts, recording, tmdb_movie, url
 from allabiografer.merge import merge_datasets
 
 DAY = date(2026, 12, 1)
@@ -70,6 +70,15 @@ def films(graph, dataset):
         if entity["@type"] == "Movie":
             found[entity["name"]] = entity
     return found
+
+
+def test_recording_reuses_posters_without_fetching_the_archive(graph, monkeypatch):
+    address = "https://example.org/poster.jpg"
+    image = graph.put_bytes(b"poster", "image/jpeg", name="poster.jpg", url=address)
+    monkeypatch.setattr(graph, "prefetch_content", lambda entities: pytest.fail("unexpected image prefetch"))
+    session = Session({})
+    assert recording(graph, session).image(address) == image
+    assert not session.asked
 
 
 def test_tmdb_details_become_a_normalised_movie():

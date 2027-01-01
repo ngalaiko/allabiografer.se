@@ -43,14 +43,16 @@ def poster(graph: Graph, film_path: Path, image, session, downloaded: dict[str, 
     return entity if portrait(graph, entity) else None
 
 
-def stored_downloads(graph: Graph) -> dict[str, Path]:
-    """Images already downloaded, by source URL; their bytes are fetched in one batch."""
+def stored_downloads(graph: Graph, *, prefetch: bool = True) -> dict[str, Path]:
+    """Images already downloaded, by source URL; optionally fetch their bytes in one batch."""
     found, entities = {}, []
     for path in graph.entities("ImageObject"):
         entity = graph.read(path)
-        entities.append(entity)
+        if prefetch:
+            entities.append(entity)
         url = entity.get("isBasedOn")
         if isinstance(url, str) and url.startswith(("http://", "https://")):
             found[url] = path
-    graph.prefetch_content(entities)
+    if prefetch:
+        graph.prefetch_content(entities)
     return found

@@ -73,7 +73,7 @@ class BucketStore:
 
     Generated objects are named by their content or by a run's UUID and never change once
     complete, so cached copies never go stale; only action records are rewritten, and those
-    are never cached. The bucket is listed once, so existence checks cost no requests.
+    are never cached. Narrow reads list only their prefix until a full inventory is needed.
     Writes are uploaded in the background; `flush` waits for them, and action records
     (which link to what a step wrote) are written only after a flush.
     """
@@ -178,7 +178,10 @@ class BucketStore:
 
     def list(self, prefix: str) -> Iterator[str]:
         with self._lock:
-            return iter(sorted(key for key in self.keys if key.startswith(prefix)))
+            if self._keys is not None or not prefix:
+                return iter(sorted(key for key in self.keys if key.startswith(prefix)))
+            pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+            return iter(sorted(item["Key"] for page in pages for item in page.get("Contents", [])))
 
     def delete(self, keys: list[str]) -> None:
         self.flush()

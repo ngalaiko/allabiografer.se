@@ -80,11 +80,11 @@ Part = tuple["Path", str]
 
 def _snapshots(graph: Graph, dataset: Path) -> list[tuple[Path, Part]]:
     """A parse Dataset's per-feed screening snapshots, with the registry feed each is of."""
-    found = []
-    for key, part in graph.parts(dataset).items():
-        if part["@type"] == "Dataset" and "#" + key in {p["@id"] for p in _top(graph, dataset)}:
-            found.append((graph.resolve(dataset, part["isBasedOn"]), (dataset, key)))
-    return found
+    return [
+        (graph.resolve(dataset, part["isBasedOn"]), (dataset, part["@id"][1:]))
+        for part in _top(graph, dataset)
+        if part["@type"] == "Dataset"
+    ]
 
 
 def _top(graph: Graph, dataset: Path) -> list[dict]:
@@ -160,7 +160,13 @@ def build(
     Films needing it are filled from the TMDB answers in `capture` alone; without a capture,
     from the answers that decided the previous Programme's films, so a TMDB outage loses nothing.
     """
-    combined = combine(graph, previous, parsed, day)
+    return finish(graph, previous, combine(graph, previous, parsed, day), capture)
+
+
+def finish(
+    graph: Graph, previous: Path | None, combined: Combined, capture: Path | None
+) -> tuple[Path, dict[str, str]]:
+    """Replay enrichment against the same listings used to decide which films needed it."""
     parts = combined.films + combined.screenings
     answers = (
         tmdb.replaying(graph, capture)
@@ -170,7 +176,7 @@ def build(
         else None
     )
     if answers is not None:
-        parts, count = tmdb.enrich_parts(graph, parts, day, answers)
+        parts, count = tmdb.enrich_parts(graph, parts, combined.day, answers)
         print(f"Filled {count} films from TMDB")
         build_log(
             "Films enriched from TMDB", **{"programme.films.enriched": count, "tmdb.reused_previous": capture is None}
@@ -242,7 +248,8 @@ def combine(graph: Graph, previous: Path | None, parsed: list[Path], day: date) 
                 )
             suppliers[feed] = (dataset, snapshot)
             upcoming[feed] = count
-    in_effect = [dataset for dataset in dict.fromkeys(datasets) if dataset in {d for d, _ in suppliers.values()}]
+    supplying = {dataset for dataset, _ in suppliers.values()}
+    in_effect = [dataset for dataset in dict.fromkeys(datasets) if dataset in supplying]
 
     # Newer source records replace older ones with the same identity. Screenings resolve
     # by that identity, so those from older datasets still find the current record.

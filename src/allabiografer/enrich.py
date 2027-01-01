@@ -125,7 +125,7 @@ class Answers:
 
 def recording(graph: Graph, session) -> Answers:
     """Answers asked live; posters downloaded before are reused."""
-    return Answers(graph, session, stored_downloads(graph))
+    return Answers(graph, session, stored_downloads(graph, prefetch=False))
 
 
 def replaying(graph: Graph, capture: Path) -> Answers:

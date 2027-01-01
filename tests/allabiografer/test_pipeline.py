@@ -1,10 +1,12 @@
 import json
 import os
 import re
+import subprocess
 import sys
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 
@@ -12,8 +14,9 @@ import pytest
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
-from allabiografer import pipeline
+from allabiografer import _capture, pipeline
 from allabiografer.graph import Graph
+from allabiografer.merge import merge_datasets
 from allabiografer.model import AudioFormat, Presentation, VideoFormat
 from allabiografer.model.version import AudioVersion, ContentVersion, Language, SubtitleVersion
 from allabiografer.parsing import screening_fields
@@ -111,8 +114,7 @@ def otlp_logs(monkeypatch, otlp_receiver):
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", f"{endpoint}/logs")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "Authorization=Bearer test-token")
     monkeypatch.setenv("OTEL_SERVICE_NAME", "allabiografer-build")
-    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
-    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setenv("TANGLED_PIPELINE_ID", "12345")
     return logs
 
 
@@ -160,7 +162,7 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
         "parse": SimpleNamespace(rows=rows),
         "bio_se": SimpleNamespace(SITE="bio.se"),
     }
-    monkeypatch.setattr(pipeline, "import_module", lambda name, package: modules[name.rsplit(".", 1)[1]])
+    monkeypatch.setattr(_capture, "import_module", lambda name, package: modules[name.rsplit(".", 1)[1]])
     monkeypatch.setattr("allabiografer.parsing.import_module", lambda name, package: modules[name.rsplit(".", 1)[1]])
     monkeypatch.setattr(pipeline._http, "session", lambda: nullcontext(SimpleNamespace(headers={})))
     monkeypatch.setattr(pipeline, "datetime", SimpleNamespace(now=lambda tz: datetime(2026, 11, 26, tzinfo=tz)))
@@ -202,7 +204,7 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
             fields = {attr.key: attr.value.string_value for attr in resource.resource.attributes}
             assert fields["service.name"] == "allabiografer-build"
             assert fields["build.mode"] == "update"
-            assert (fields["ci.run.id"], fields["ci.run.attempt"]) == ("12345", "2")
+            assert fields["ci.run.id"] == "12345"
             for scope in resource.scope_logs:
                 logs.update((log.body.string_value, log) for log in scope.log_records)
     download = logs["Source downloads captured"]
@@ -258,7 +260,7 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
 
 def test_render_telemetry(graph, parsed, monkeypatch, otlp_requests, otlp_logs):
     source = parsed(graph, "x", ["Bio Rio"], {"a": ({"name": "Dune"}, [("Bio Rio", "2026-12-02T18:00:00+01:00")])})
-    programme = pipeline.merge(graph, None, [source], date(2026, 12, 1), None)[0]
+    programme = merge_datasets(graph, None, [source], date(2026, 12, 1))
     with pipeline.action(graph, "UpdateAction", {"name": "Update programme"}) as outcome:
         outcome["result"] = graph.ref(programme)
 
@@ -318,7 +320,7 @@ def test_single_cinema_adapters_reject_other_selections():
 
 def test_failed_adapter_is_recorded_and_others_still_merge(graph, monkeypatch):
 
-    def fetch(graph, adapter, group, day):
+    def fetch(graph, adapter, group, day, *, deadline):
         raise ValueError("source changed")
 
     monkeypatch.setattr(pipeline, "fetch", fetch)
@@ -326,8 +328,66 @@ def test_failed_adapter_is_recorded_and_others_still_merge(graph, monkeypatch):
         pipeline.run(graph, [feeds(graph.root)["Ale Medborgarhusets Bio"]], previous=None)
 
 
+def test_budgeted_capture_starts_only_while_time_remains(tmp_path):
+    # No selected Bioguiden venues means the child makes no requests.
+    args = ("bioguiden_se", tmp_path, date(2026, 12, 1), set())
+    assert _capture.download(*args, deadline=pipeline.monotonic() + 30) == {}
+    with pytest.raises(TimeoutError, match="before starting"):
+        _capture.download(*args, deadline=pipeline.monotonic() - 1)
+
+
+def test_source_budget_discards_partial_download_and_keeps_screenings(graph, parsed, monkeypatch):
+    feed = feeds(graph.root)["Bio Rio"]
+    start = "2026-12-02T18:00:00+01:00"
+    source = parsed(graph, feed.adapter, [feed.name], {"a": ({"name": "Dune"}, [(feed.name, start)])})
+    previous = merge_datasets(graph, None, [source], date(2026, 12, 1))
+    orphan = graph.put("Dataset", {"name": "old"})
+
+    def stalled(command, *, timeout):
+        assert 0 < timeout <= 60
+        (Path(command[4]) / "partial.html").write_text("partial")
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(pipeline, "datetime", SimpleNamespace(now=lambda tz: datetime(2026, 12, 1, tzinfo=tz)))
+    monkeypatch.setattr(subprocess, "check_output", stalled)
+    monkeypatch.setattr(pipeline, "fetch_tmdb", lambda *args: None)
+    result, failures = pipeline.run(graph, [feed], previous=previous, source_budget=60)
+
+    assert failures == {feed.adapter: "TimeoutError: Source download budget exhausted"}
+    assert pipeline.latest(graph) == result
+    assert [part["startDate"] for part in graph.parts(result).values() if part["@type"] == "ScreeningEvent"] == [start]
+    (download,) = graph.entities("DownloadAction")
+    assert graph.read(download)["actionStatus"] == "https://schema.org/FailedActionStatus"
+    assert not any(graph.read(path)["name"] == "partial.html" for path in graph.entities("DataDownload"))
+    assert pipeline.prune(graph) == (0, 0)
+    assert graph.exists(orphan)
+
+
+def test_no_prune_defers_cleanup_until_separate_command(graph, monkeypatch):
+    from allabiografer import prune
+
+    orphan = graph.put("Dataset", {"name": "old"})
+    programme = graph.put_dataset({"name": "new"}, [])
+
+    def update(graph, selected, *, previous, source_budget):
+        assert source_budget == 600
+        with pipeline.action(graph, "UpdateAction", {"name": "Update programme"}) as outcome:
+            outcome["result"] = graph.ref(programme)
+        return programme, {}
+
+    monkeypatch.setattr(pipeline, "run", update)
+    args = ["--data", str(graph.root)]
+    monkeypatch.setattr(sys, "argv", ["allabiografer", *args, "--no-render", "--no-prune", "--source-budget", "600"])
+    pipeline.main()
+    assert graph.exists(orphan)
+    monkeypatch.setattr(sys, "argv", ["allabiografer-prune", *args])
+    prune.main()
+    assert not graph.exists(orphan)
+    assert graph.exists(programme)
+
+
 def test_failed_build_flushes_safe_diagnostics_without_tracing(graph, monkeypatch, otlp_logs, capsys):
-    def fetch(graph, adapter, group, day):
+    def fetch(graph, adapter, group, day, *, deadline):
         raise ValueError("https://example.org/?token=private-source-detail")
 
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)

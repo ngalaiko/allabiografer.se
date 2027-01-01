@@ -75,6 +75,13 @@ class Graph:
         source.prefetch(keys)
         return [self.path_of(key) for key in keys]
 
+    def records(self, kind: str):
+        """Read a snapshot of a collection, including mutable actions that bypass the cache."""
+        paths = self.entities(kind)
+        store = self._local if kind in REGISTRY else self.store
+        data = store.get_many([self.key(path) for path in paths])
+        return zip(paths, map(json.loads, data), strict=True)
+
     def prefetch(self, paths: list[Path]) -> None:
         """Fetch many entities in one batch; later reads are local."""
         self.store.prefetch([self.key(path) for path in paths if not registry(self.key(path))])

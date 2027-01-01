@@ -107,11 +107,38 @@ def test_a_bucket_store_runs_merge_and_prune_without_local_objects(tmp_path, par
         assert not any(key.startswith("schema/MovieTheater/") for key in keys)
         # A fresh graph on the same bucket reads the run back.
         again = Graph(tmp_path, BucketStore(client, "store"))
+        assert again.entities("UpdateAction") == [again.path("UpdateAction", "run")]
+        assert again.store._keys is None  # Reading one prefix doesn't inventory the whole bucket.
         assert sorted(part["@type"] for part in again.parts(merged).values()) == ["Movie", "ScreeningEvent"]
 
         assert prune(again, keep=1) == (1, 1)
         assert not again.exists(stray)
         assert again.exists(merged)
+
+
+def test_published_batches_actions_and_stops_at_newest_site(graph, monkeypatch):
+    from allabiografer.pipeline import COMPLETED, SITE, published
+
+    old = graph.put("Dataset", {"url": SITE, "name": "old"})
+    current = graph.put("Dataset", {"url": SITE, "name": "current"})
+    other = graph.put("Dataset", {"name": "parse"})
+    for index, result in enumerate((old, current, other)):
+        graph.save(
+            "CreateAction",
+            str(index),
+            {"actionStatus": COMPLETED, "endTime": str(index), "result": graph.ref(result)},
+        )
+    graph.save("CreateAction", "running", {"actionStatus": "ActiveActionStatus"})
+    reads = []
+    read = graph.read
+
+    def track(path):
+        reads.append(path)
+        return read(path)
+
+    monkeypatch.setattr(graph, "read", track)
+    assert published(graph) == current
+    assert reads == [other, current]
 
 
 def test_mirroring_copies_new_objects_deletes_stale_ones_and_refuses_an_empty_source(tmp_path):
