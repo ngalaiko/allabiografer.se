@@ -27,24 +27,21 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 
 ## Production
 
-- **Store:** the Cloudflare R2 bucket `allabiografer-store` (EU jurisdiction). Commands open it only with `--production`, as GitHub Actions does; otherwise they use `data/allabiografer`, which `nix run .#pull` fills from it.
-- **Server:** a Nix-built OpenResty image (`deploy/`) serving `/srv/www` and the newsletter API; Fly app `allabiografer-se`.
-- **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) is canonical. Spindle lints, tests and builds the server image on pull requests and before mirroring master. Only `GITHUB_MIRROR_KEY_B64` is stored in Spindle.
-- **Production** (`.github/workflows/`):
-  - `ci.yml` renders the production programme, checks the site and deploys on mirrored master pushes. Production exceeds the hosted Spindle time limit;
-  - `update.yml` updates the programme daily, files problems with sources in one issue, then releases through `ci.yml`. Updates and deploys share one queue;
-  - `newsletter.yml` is scheduled for Thursdays when `NEWSLETTER_ENABLED` is true. Scheduled runs use the Stockholm Thursday on or before the original GitHub run creation date, even when the job runs later. Manual runs send to all subscribers by default; set `email` to send only that subscriber's city editions.
-- **Secrets:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PERSONAL_API_KEY`. **Variables:** `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`, `POSTHOG_NEWSLETTER_TEST_WORKFLOW`, `NEWSLETTER_ENABLED`.
+- **Store:** Cloudflare R2, EU jurisdiction. Only `--production` selects the bucket.
+- **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) runs all jobs. GitHub mirrors pushes. Spindle tests master and pull requests. The deploy job requires a passing revision and runs on master pushes and daily at 00:43 Stockholm time.
+- **Daily update:** 00:13 Stockholm time. Source downloads share a time budget; failures retain previous listings and are reported in the update log. Pruning runs separately at 03:13 after a clean update.
+- **Newsletter:** Thursday at 01:29 Stockholm time. Manual delivery requires an explicit `email` or `confirm=all`. No subscriber previews are uploaded.
+- **Concurrency:** production jobs share a conditional R2 lock. A lock abandoned by a terminated VM expires after the hosted Spindle timeout. Only current master may run production jobs.
+- **Spindle secrets:** `GITHUB_MIRROR_KEY_B64`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_JURISDICTION`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`.
 
 ### Build traces and logs
 
 The production Update and Render steps export OTLP/HTTP spans and structured logs to EU PostHog using the existing
 `POSTHOG_PROJECT_TOKEN` variable. In PostHog's **Tracing** view, filter for `allabiografer-build`.
 When export is enabled, the build samples 100% of spans. The production traces are named
-`Update programme data` and `Render site`. The daily update and its release render share the
-`ci.run.id` and `ci.run.attempt` attributes. The stored provenance graph and `.#trace` are unchanged.
+`Update programme data` and `Render site`. Each run records its Spindle pipeline ID in `ci.run.id`. The stored provenance graph and `.#trace` are unchanged.
 
-In **Logs**, filter for the same service, then use `build.mode`, `ci.run.id`, and `ci.run.attempt`
+In **Logs**, filter for the same service, then use `build.mode` and `ci.run.id`
 to narrow to a run. Records include trace and span IDs when tracing is enabled. Look for source
 download and parse failures, retained screenings, TMDB fallbacks, pages rendered, and pruning
 totals or skip reasons. Raw console output and exception messages are not sent to PostHog.

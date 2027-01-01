@@ -1,0 +1,25 @@
+when:
+  - event: schedule
+    schedule:
+      - cron: "43 0 * * *"
+        timezone: Europe/Stockholm
+  - event: manual
+  - event: push
+    branch: master
+engine: microvm
+image: nixos
+dependencies: [git, coreutils]
+cache:
+  - key: deploy
+    paths:
+      - data/allabiografer/.cache
+      - data/allabiografer/www/og
+      - data/allabiografer/www/posters
+steps:
+  - name: Render, verify and deploy
+    command: |
+      set -eu
+      test "$TANGLED_REF" = refs/heads/master
+      unset POSTHOG_PERSONAL_API_KEY POSTHOG_PROJECT_ID POSTHOG_NEWSLETTER_WORKFLOW
+      unset GITHUB_MIRROR_KEY_B64 TMDB_ACCESS_TOKEN
+      nix run .#locked -- deploy

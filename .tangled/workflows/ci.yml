@@ -14,14 +14,29 @@ steps:
   - name: Check the triggering revision
     command: |
       set -eu
+      unset R2_BUCKET R2_JURISDICTION R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+      unset POSTHOG_PERSONAL_API_KEY POSTHOG_PROJECT_ID POSTHOG_NEWSLETTER_WORKFLOW
+      unset FLY_API_TOKEN TMDB_ACCESS_TOKEN POSTHOG_PROJECT_TOKEN
       unset GITHUB_MIRROR_KEY_B64
       if [ "$TANGLED_PIPELINE_KIND" != push ] || [ "$TANGLED_REF" = refs/heads/master ]; then
         bash scripts/ci/check.sh
+      fi
+  - name: Mark checked master for deployment
+    command: |
+      set -eu
+      unset POSTHOG_PERSONAL_API_KEY POSTHOG_PROJECT_ID POSTHOG_NEWSLETTER_WORKFLOW
+      unset FLY_API_TOKEN TMDB_ACCESS_TOKEN POSTHOG_PROJECT_TOKEN
+      unset GITHUB_MIRROR_KEY_B64
+      if [ "$TANGLED_PIPELINE_KIND" != pull_request ] && [ "$TANGLED_REF" = refs/heads/master ]; then
+        nix run .#locked -- checked
       fi
   - name: Mirror branches and tags to GitHub
     command: |
       set -euo pipefail
       test "$TANGLED_PIPELINE_KIND" = push || exit 0
+      unset R2_BUCKET R2_JURISDICTION R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+      unset POSTHOG_PERSONAL_API_KEY POSTHOG_PROJECT_ID POSTHOG_NEWSLETTER_WORKFLOW
+      unset FLY_API_TOKEN TMDB_ACCESS_TOKEN POSTHOG_PROJECT_TOKEN
       umask 077
       dir=$(mktemp -d)
       trap 'rm -rf "$dir"' EXIT

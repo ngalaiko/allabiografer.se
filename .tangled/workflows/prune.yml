@@ -1,0 +1,21 @@
+when:
+  - event: schedule
+    schedule:
+      - cron: "13 3 * * *"
+        timezone: Europe/Stockholm
+  - event: manual
+engine: microvm
+image: nixos
+dependencies: [git, coreutils]
+cache:
+  - key: prune
+    paths:
+      - data/allabiografer/.cache
+steps:
+  - name: Prune after a clean update
+    command: |
+      set -eu
+      test "$TANGLED_REF" = refs/heads/master
+      unset POSTHOG_PERSONAL_API_KEY POSTHOG_PROJECT_ID POSTHOG_NEWSLETTER_WORKFLOW
+      unset FLY_API_TOKEN GITHUB_MIRROR_KEY_B64 TMDB_ACCESS_TOKEN POSTHOG_PROJECT_TOKEN
+      nix run .#locked -- prune
