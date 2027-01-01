@@ -28,7 +28,7 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 ## Production
 
 - **Store:** Cloudflare R2, EU jurisdiction. Only `--production` selects the bucket.
-- **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) runs all jobs. GitHub mirrors pushes. Spindle tests master and pull requests. The deploy job requires a passing revision and runs on master pushes and daily at 00:43 Stockholm time.
+- **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) runs all jobs. GitHub mirrors pushes. Spindle tests master and pull requests. Deployments require passing checks and a completed programme update since the last 00:13 Stockholm cutoff. They run on master pushes and at 00:43, 01:43 and 02:43. Scheduled retries skip a revision and programme already deployed.
 - **Daily update:** 00:13 Stockholm time. Source downloads share a time budget; failures retain previous listings and are reported in the update log. Pruning runs separately at 03:13 after a clean update.
 - **Newsletter:** Thursday at 01:29 Stockholm time. Manual delivery requires an explicit `email` or `confirm=all`. No subscriber previews are uploaded.
 - **Concurrency:** production jobs share a conditional R2 lock. A lock abandoned by a terminated VM expires after the hosted Spindle timeout. Only current master may run production jobs.

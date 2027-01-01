@@ -75,7 +75,7 @@
             program = "${task pkgs name text}/bin/${name}";
           })
           {
-            locked = ''uv run --locked python scripts/ci/locked.py "$@"'';
+            locked = ''uv run --locked python -m allabiografer.ci "$@"'';
             prune = ''uv run --locked allabiografer-prune "$@"'';
             lint = ''${pkgs.ruff}/bin/ruff check src tests "$@"'';
             format = ''${pkgs.ruff}/bin/ruff format src tests "$@"'';

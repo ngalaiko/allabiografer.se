@@ -45,3 +45,10 @@ steps:
       printf '%s\n' '[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$dir/known_hosts"
       export GIT_SSH_COMMAND="ssh -F /dev/null -i $dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$dir/known_hosts"
       git push "ssh://git@ssh.github.com:443/ngalaiko/$TANGLED_REPO_NAME.git" "$TANGLED_SHA:$TANGLED_REF"
+  - name: Deploy checked master
+    command: |
+      set -eu
+      if [ "$TANGLED_PIPELINE_KIND" = push ] && [ "$TANGLED_REF" = refs/heads/master ]; then
+        unset GITHUB_MIRROR_KEY_B64 TMDB_ACCESS_TOKEN POSTHOG_PERSONAL_API_KEY
+        nix run .#locked -- deploy
+      fi

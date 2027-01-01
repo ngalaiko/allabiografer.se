@@ -1,11 +1,9 @@
 when:
   - event: schedule
     schedule:
-      - cron: "43 0 * * *"
+      - cron: "43 0,1,2 * * *"
         timezone: Europe/Stockholm
   - event: manual
-  - event: push
-    branch: master
 engine: microvm
 image: nixos
 dependencies: [git, coreutils]
