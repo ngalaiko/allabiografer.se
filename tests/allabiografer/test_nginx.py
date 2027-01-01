@@ -12,8 +12,9 @@ import pytest
 from requests import certs
 
 
-@pytest.fixture
-def nginx_server(tmp_path):
+@pytest.fixture(scope="module")
+def nginx_server(tmp_path_factory):
+    tmp_path = tmp_path_factory.mktemp("nginx")
     nginx = shutil.which("openresty")
     if not nginx:
         pytest.skip("Run inside nix develop for Lua-enabled nginx")
