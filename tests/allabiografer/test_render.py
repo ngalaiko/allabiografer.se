@@ -56,7 +56,7 @@ def test_render_writes_pages_from_the_merged_dataset(graph, parsed, tmp_path):
     assert about.select_one('main a[href="mailto:nikita@galaiko.rocks?subject=allabiografer.se"]')
     assert about.select_one('a[href="https://allekinos.de/"]')
     assert about.select_one('main a[href="https://tonsky.me/blog/allekinos/"]').text == "Nikita Tonsky"
-    assert about.select_one('main a[href="https://github.com/ngalaiko/allabiografer.se"]')
+    assert about.select_one('main a[href="https://tangled.org/galaiko.rocks/allabiografer.se"]')
     logo = about.select_one('a[href="https://www.themoviedb.org/"] img')
     assert (out / logo["src"].lstrip("/")).is_file()
     notice = "This product uses the TMDB API but is not endorsed or certified by TMDB."

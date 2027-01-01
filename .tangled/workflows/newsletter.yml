@@ -1,0 +1,14 @@
+when:
+  - event: manual
+engine: microvm
+image: nixos
+dependencies: [git, coreutils]
+steps:
+  - name: Send weekly city editions
+    command: |
+      set -eu
+      test "$TANGLED_REF" = refs/heads/master
+      unset GITHUB_MIRROR_KEY_B64 GITHUB_ISSUES_TOKEN FLY_API_TOKEN TMDB_ACCESS_TOKEN POSTHOG_PROJECT_TOKEN
+      if [ "${NEWSLETTER_ENABLED:-}" = true ]; then
+        nix run .#locked -- newsletter bash scripts/ci/newsletter.sh
+      fi

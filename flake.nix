@@ -30,7 +30,6 @@
         python pkgs
         ++ [
           pkgs.nodejs
-          pkgs.git-lfs
           # The production nginx, for the server and newsletter API tests.
           (server pkgs).openresty
           pkgs.crane
@@ -76,6 +75,7 @@
             program = "${task pkgs name text}/bin/${name}";
           })
           {
+            locked = ''uv run --locked python scripts/ci/locked.py "$@"'';
             lint = ''uv run --locked --group dev ruff check src tests "$@"'';
             format = ''uv run --locked --group dev ruff format src tests "$@"'';
             test = ''

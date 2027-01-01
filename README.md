@@ -27,13 +27,12 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 
 ## Production
 
-- **Store:** the Cloudflare R2 bucket `allabiografer-store` (EU jurisdiction). Commands open it only with `--production`, as GitHub Actions does; otherwise they use `data/allabiografer`, which `nix run .#pull` fills from it.
+- **Store:** the Cloudflare R2 bucket `allabiografer-store` (EU jurisdiction). Commands open it only with `--production`, as Spindle does; otherwise they use `data/allabiografer`, which `nix run .#pull` fills from it.
 - **Server:** a Nix-built OpenResty image (`deploy/`) serving `/srv/www` and the newsletter API; Fly app `allabiografer-se`.
-- **CI** (`.github/workflows/`):
-  - `ci.yml` releases: it lints, tests and builds the image, then renders the production programme, checks the site and deploys it. Pushes to master release; pull requests are checked only;
-  - `update.yml` updates the programme daily, files problems with sources in one issue, then releases through `ci.yml`. Updates and deploys share one queue;
-  - `newsletter.yml` is scheduled for Thursdays when `NEWSLETTER_ENABLED` is true. Scheduled runs use the Stockholm Thursday on or before the original GitHub run creation date, even when the job runs later. Manual runs send to all subscribers by default; set `email` to send only that subscriber's city editions.
-- **Secrets:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PERSONAL_API_KEY`. **Variables:** `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`, `POSTHOG_NEWSLETTER_TEST_WORKFLOW`, `NEWSLETTER_ENABLED`.
+- **Spindle** (`.tangled/workflows/`): `ci.yml` checks pull requests and manual runs. `deploy.yml` checks pushes to master, renders the production programme, checks the site and deploys. `updates.yml` also updates the programme at 00:13 Stockholm time daily. Source failures with a usable programme still release. Both production jobs require `PRODUCTION_ENABLED=true`.
+- **Newsletter:** `.github/workflows/newsletter.yml` still owns the Thursday 01:29 Stockholm schedule. Spindle’s `newsletter.yml` is manual only and requires `NEWSLETTER_ENABLED=true`. Set `email` for one subscriber or explicitly set `confirm=all`. Never publish subscriber previews as public artifacts.
+- **Locks:** updates and deploys share `ci/production.lock` in R2; newsletter sends use `ci/newsletter.lock`. If a VM dies, check the pipeline ID stored in the object and remove it only after confirming that the owner has stopped. These locks do not cover GitHub Actions. Retire the corresponding GitHub jobs before enabling either switch.
+- **Spindle secrets:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_JURISDICTION`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PROJECT_TOKEN`. Manual newsletter sends additionally need `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`. Optional `GITHUB_ISSUES_TOKEN` (Issues: write on the GitHub mirror only) maintains one programme-problems issue; otherwise reports stay in the job log.
 
 ### Build traces and logs
 
@@ -41,9 +40,9 @@ The production Update and Render steps export OTLP/HTTP spans and structured log
 `POSTHOG_PROJECT_TOKEN` variable. In PostHog's **Tracing** view, filter for `allabiografer-build`.
 When export is enabled, the build samples 100% of spans. The production traces are named
 `Update programme data` and `Render site`. The daily update and its release render share the
-`ci.run.id` and `ci.run.attempt` attributes. The stored provenance graph and `.#trace` are unchanged.
+Spindle pipeline ID (`ci.run.id`). The stored provenance graph and `.#trace` are unchanged.
 
-In **Logs**, filter for the same service, then use `build.mode`, `ci.run.id`, and `ci.run.attempt`
+In **Logs**, filter for the same service, then use `build.mode` and `ci.run.id`
 to narrow to a run. Records include trace and span IDs when tracing is enabled. Look for source
 download and parse failures, retained screenings, TMDB fallbacks, pages rendered, and pruning
 totals or skip reasons. Raw console output and exception messages are not sent to PostHog.

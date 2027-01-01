@@ -13,7 +13,7 @@ from .store import REGISTRY as STORE_REGISTRY
 if TYPE_CHECKING:
     from .graph import Graph
 
-REPOSITORY = "https://github.com/ngalaiko/allabiografer.se"
+REPOSITORY = "https://tangled.org/galaiko.rocks/allabiografer.se"
 ROOT = Path(__file__).resolve().parents[2]
 # The package and the manifests that resolve its dependencies.
 SOURCES = ("src/allabiografer",)
