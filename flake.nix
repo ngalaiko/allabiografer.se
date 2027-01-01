@@ -76,8 +76,8 @@
           })
           {
             locked = ''uv run --locked python scripts/ci/locked.py "$@"'';
-            lint = ''uv run --locked --group dev ruff check src tests "$@"'';
-            format = ''uv run --locked --group dev ruff format src tests "$@"'';
+            lint = ''${pkgs.ruff}/bin/ruff check src tests "$@"'';
+            format = ''${pkgs.ruff}/bin/ruff format src tests "$@"'';
             test = ''
               uv run --locked --group dev --group parse --group build pytest "$@"
               node --test tests/allabiografer/site/*.test.cjs
