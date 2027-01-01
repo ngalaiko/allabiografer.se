@@ -66,8 +66,9 @@ def build_trace(mode: str, *, production: bool):
         return
 
     attributes = {"build.mode": mode, "build.production": production}
-    if pipeline := os.getenv("TANGLED_PIPELINE_ID"):
-        attributes["ci.run.id"] = pipeline
+    for attribute, variable in (("ci.run.id", "GITHUB_RUN_ID"), ("ci.run.attempt", "GITHUB_RUN_ATTEMPT")):
+        if value := os.getenv(variable):
+            attributes[attribute] = value
     service = {"service.name": os.getenv("OTEL_SERVICE_NAME") or "allabiografer-build"}
     name = {
         "update": "Update programme data",

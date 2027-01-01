@@ -111,7 +111,8 @@ def otlp_logs(monkeypatch, otlp_receiver):
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", f"{endpoint}/logs")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "Authorization=Bearer test-token")
     monkeypatch.setenv("OTEL_SERVICE_NAME", "allabiografer-build")
-    monkeypatch.setenv("TANGLED_PIPELINE_ID", "12345")
+    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
     return logs
 
 
@@ -201,7 +202,7 @@ def test_run_records_actions_and_links_screenings_to_the_registry(graph, monkeyp
             fields = {attr.key: attr.value.string_value for attr in resource.resource.attributes}
             assert fields["service.name"] == "allabiografer-build"
             assert fields["build.mode"] == "update"
-            assert fields["ci.run.id"] == "12345"
+            assert (fields["ci.run.id"], fields["ci.run.attempt"]) == ("12345", "2")
             for scope in resource.scope_logs:
                 logs.update((log.body.string_value, log) for log in scope.log_records)
     download = logs["Source downloads captured"]
