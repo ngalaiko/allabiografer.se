@@ -76,7 +76,7 @@
           })
           {
             locked = ''uv run --locked python -m allabiografer.ci "$@"'';
-            prune = ''uv run --locked allabiografer-prune "$@"'';
+            prune = ''uv run --locked --group parse allabiografer-prune "$@"'';
             lint = ''${pkgs.ruff}/bin/ruff check src tests "$@"'';
             format = ''${pkgs.ruff}/bin/ruff format src tests "$@"'';
             test = ''
