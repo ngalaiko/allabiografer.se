@@ -29,10 +29,10 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 
 - **Store:** Cloudflare R2, EU jurisdiction. Only `--production` selects the bucket.
 - **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) is the source of truth. Spindle tests master and pull requests, mirrors pushes to GitHub and handles deployments. Deployments require passing checks and a completed programme update since the last 00:13 Stockholm cutoff. They run on master pushes and at 00:43, 01:43 and 02:43. Scheduled retries skip a revision and programme already deployed.
-- **Daily update:** [GitHub Actions](https://github.com/ngalaiko/allabiografer.se/actions/workflows/update.yml) at 00:13 Stockholm time or by manual dispatch on master. The mirror must match Tangled master and pass Spindle checks. Source downloads share a time budget; failures retain previous listings and are reported in the update log. Pruning runs separately at 03:13 after a clean update.
+- **Daily update:** [GitHub Actions](https://github.com/ngalaiko/allabiografer.se/actions/workflows/update.yml) at 00:13 Stockholm time or by manual dispatch on master. The mirror must match Tangled master and pass Spindle checks. Source downloads share a time budget; failures retain previous listings and are reported in the update log. [Pruning](https://github.com/ngalaiko/allabiografer.se/actions/workflows/prune.yml) runs separately on GitHub at 03:13 after a clean update.
 - **Newsletter:** Thursday at 01:29 Stockholm time. Manual delivery requires an explicit `email` or `confirm=all`. No subscriber previews are uploaded.
-- **Concurrency:** production jobs share a conditional R2 lock. Both runners have a 15-minute timeout; abandoned locks expire after 16 minutes. Only current master may run production jobs.
-- **GitHub update:** secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`; variables `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`.
+- **Concurrency:** production jobs share a conditional R2 lock. Abandoned locks expire one minute after the job timeout (60 minutes for prune, 15 minutes otherwise). Only current master may run production jobs.
+- **GitHub Actions:** secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`; variables `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`.
 - **Spindle secrets:** `GITHUB_MIRROR_KEY_B64`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_JURISDICTION`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`.
 
 ### Build traces and logs

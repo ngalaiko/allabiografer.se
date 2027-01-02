@@ -34,20 +34,22 @@ def lookup(store, key):
 
 
 @contextmanager
-def exclusive(store, group):
+def exclusive(store, job):
+    group = "newsletter" if job == "newsletter" else "production"
     key = f"ci/{group}.lock"
     owner = os.environ["TANGLED_PIPELINE_ID"].encode()
     while True:
         condition = {"IfNoneMatch": "*"}
         if existing := lookup(store, key):
             existing["Body"].close()
-            # Hosted jobs terminate after 15 minutes, even if they cannot run finally.
-            if datetime.now(UTC) - existing["LastModified"] < timedelta(minutes=16):
+            # Allow the lock holder's runner timeout plus one minute for termination.
+            timeout = 60 if existing.get("Metadata", {}).get("job") == "prune" else 15
+            if datetime.now(UTC) - existing["LastModified"] < timedelta(minutes=timeout + 1):
                 time.sleep(15)
                 continue
             condition = {"IfMatch": existing["ETag"]}
         try:
-            lock = store.client.put_object(Bucket=store.bucket, Key=key, Body=owner, **condition)
+            lock = store.client.put_object(Bucket=store.bucket, Key=key, Body=owner, Metadata={"job": job}, **condition)
             break
         except ClientError as error:
             if error.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
@@ -86,7 +88,7 @@ def main(job):
     check = lookup(store, marker)
     if not check or check["Body"].read() != sha.encode():
         sys.exit("Master has not passed CI")
-    with exclusive(store, "newsletter" if job == "newsletter" else "production"):
+    with exclusive(store, job):
         current_master(sha)
         if job == "deploy":
             release = release_id(store, sha, datetime.now(UTC))
