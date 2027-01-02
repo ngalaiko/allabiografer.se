@@ -28,10 +28,11 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 ## Production
 
 - **Store:** Cloudflare R2, EU jurisdiction. Only `--production` selects the bucket.
-- **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) runs all jobs. GitHub mirrors pushes. Spindle tests master and pull requests. Deployments require passing checks and a completed programme update since the last 00:13 Stockholm cutoff. They run on master pushes and at 00:43, 01:43 and 02:43. Scheduled retries skip a revision and programme already deployed.
-- **Daily update:** 00:13 Stockholm time. Source downloads share a time budget; failures retain previous listings and are reported in the update log. Pruning runs separately at 03:13 after a clean update.
+- **CI:** [Tangled](https://tangled.org/galaiko.rocks/allabiografer.se) is the source of truth. Spindle tests master and pull requests, mirrors pushes to GitHub and handles deployments. Deployments require passing checks and a completed programme update since the last 00:13 Stockholm cutoff. They run on master pushes and at 00:43, 01:43 and 02:43. Scheduled retries skip a revision and programme already deployed.
+- **Daily update:** [GitHub Actions](https://github.com/ngalaiko/allabiografer.se/actions/workflows/update.yml) at 00:13 Stockholm time or by manual dispatch on master. The mirror must match Tangled master and pass Spindle checks. Source downloads share a time budget; failures retain previous listings and are reported in the update log. Pruning runs separately at 03:13 after a clean update.
 - **Newsletter:** Thursday at 01:29 Stockholm time. Manual delivery requires an explicit `email` or `confirm=all`. No subscriber previews are uploaded.
-- **Concurrency:** production jobs share a conditional R2 lock. A lock abandoned by a terminated VM expires after the hosted Spindle timeout. Only current master may run production jobs.
+- **Concurrency:** production jobs share a conditional R2 lock. Both runners have a 15-minute timeout; abandoned locks expire after 16 minutes. Only current master may run production jobs.
+- **GitHub update:** secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TMDB_ACCESS_TOKEN`; variables `R2_BUCKET`, `R2_JURISDICTION`, `POSTHOG_PROJECT_TOKEN`.
 - **Spindle secrets:** `GITHUB_MIRROR_KEY_B64`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_JURISDICTION`, `TMDB_ACCESS_TOKEN`, `FLY_API_TOKEN`, `POSTHOG_PROJECT_TOKEN`, `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_NEWSLETTER_WORKFLOW`.
 
 ### Build traces and logs
@@ -39,7 +40,7 @@ See [data/allabiografer/README.md](data/allabiografer/README.md) for the registr
 The production Update and Render steps export OTLP/HTTP spans and structured logs to EU PostHog using the existing
 `POSTHOG_PROJECT_TOKEN` variable. In PostHog's **Tracing** view, filter for `allabiografer-build`.
 When export is enabled, the build samples 100% of spans. The production traces are named
-`Update programme data` and `Render site`. Each run records its Spindle pipeline ID in `ci.run.id`. The stored provenance graph and `.#trace` are unchanged.
+`Update programme data` and `Render site`. Each run records its Spindle pipeline ID or `github-<run_id>-<attempt>` in `ci.run.id`. The stored provenance graph and `.#trace` are unchanged.
 
 In **Logs**, filter for the same service, then use `build.mode` and `ci.run.id`
 to narrow to a run. Records include trace and span IDs when tracing is enabled. Look for source

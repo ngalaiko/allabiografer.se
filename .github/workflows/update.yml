@@ -1,0 +1,41 @@
+name: Update
+
+on:
+  schedule:
+    - cron: "13 0 * * *"
+      timezone: Europe/Stockholm
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # The shared production lock can be reclaimed after 16 minutes.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: actions/cache@v4
+        with:
+          path: data/allabiografer/.cache
+          key: store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: store-
+      - name: Update the programme
+        env:
+          # The production gate checks this mirror revision against Tangled master.
+          TANGLED_REPO_URL: https://knot1.tangled.sh/did:plc:hvzkoxjwy45pi76xx3uyyrio
+          TANGLED_SHA: ${{ github.sha }}
+          TANGLED_PIPELINE_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_JURISDICTION: ${{ vars.R2_JURISDICTION }}
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          POSTHOG_PROJECT_TOKEN: ${{ vars.POSTHOG_PROJECT_TOKEN }}
+        run: nix run .#locked -- update

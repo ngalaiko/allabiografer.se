@@ -1,4 +1,4 @@
-"""Gate production on checks and serialize writers across Spindle microVMs."""
+"""Gate production on checks and serialize writers across Spindle and GitHub Actions."""
 
 import os
 import subprocess
